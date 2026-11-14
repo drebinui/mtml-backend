@@ -41,6 +41,10 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
   refresh/logout, rollback on insert failure, expiration, JWT middleware and `/users/me`.
 - Authorization: explicit role allowlists, current database roles over stale JWT claims,
   rejected client-supplied roles, missing authentication and revoked sessions.
+- Shipments (PostgreSQL): creation and event transaction, roles, tenant and location isolation,
+  validation, duplicate references, pagination, filtering and rollback after event failure.
+- Locations (PostgreSQL): creation, role restrictions, shared and owned visibility, coordinates,
+  IATA constraints and concurrent duplicates, pagination, filters and location-to-shipment workflow.
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.

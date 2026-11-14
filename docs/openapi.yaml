@@ -152,8 +152,223 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '500':
           $ref: '#/paths/~1auth~1login/post/responses/500'
+  /shipments:
+    post:
+      operationId: createShipment
+      summary: Create a draft shipment in the current organization
+      description: >-
+        Requires admin or dispatcher. Locations must be shared or owned by the current
+        organization. Organization, creator and DRAFT status are assigned by the server.
+        The shipment and its creation event are saved atomically.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateShipment' }
+      responses:
+        '201':
+          description: Created shipment.
+          headers:
+            Location:
+              schema: { type: string }
+              description: URL of the new shipment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listShipments
+      summary: List shipments in the current organization
+      description: >-
+        Available to all authenticated roles. Ordered by createdAt DESC, id DESC.
+        Status and reference filters are combined; reference matching is exact and case-sensitive.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ShipmentStatus' }
+        - name: referenceNumber
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '200':
+          description: Shipments and pagination from a consistent database snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [shipments, pagination]
+                    properties:
+                      shipments:
+                        type: array
+                        items: { $ref: '#/components/schemas/Shipment' }
+                      pagination:
+                        type: object
+                        required: [page, pageSize, total, totalPages]
+                        properties:
+                          page: { type: integer, minimum: 1 }
+                          pageSize: { type: integer, minimum: 1, maximum: 100 }
+                          total: { type: integer, minimum: 0 }
+                          totalPages: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /shipments/{id}:
+    get:
+      operationId: getShipment
+      summary: Get a shipment in the current organization
+      description: Foreign and missing shipments both return 404, including for administrators.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Shipment details.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /locations:
+    post:
+      operationId: createLocation
+      summary: Create a location in the current organization
+      description: >-
+        Requires admin or dispatcher. Country and IATA codes are trimmed and uppercased.
+        Non-null IATA codes are allowed only for airports and must be unique within the
+        organization. Client-supplied organization IDs and shared locations are not allowed.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateLocation' }
+      responses:
+        '201':
+          description: Created location.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [location]
+                    properties:
+                      location: { $ref: '#/components/schemas/Location' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listLocations
+      summary: List shared locations and locations of the current organization
+      description: >-
+        Available to all authenticated roles. Filters are combined with tenant visibility.
+        Ordered by createdAt DESC, id DESC. Country and IATA codes are normalized to uppercase;
+        city matches exactly without case sensitivity.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/LocationType' }
+        - name: countryCode
+          in: query
+          schema: { type: string, pattern: '^[A-Za-z]{2}$' }
+        - name: city
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: iataCode
+          in: query
+          schema: { type: string, pattern: '^[A-Za-z]{3}$' }
+      responses:
+        '200':
+          description: Accessible locations and pagination from a consistent database snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [locations, pagination]
+                    properties:
+                      locations:
+                        type: array
+                        items: { $ref: '#/components/schemas/Location' }
+                      pagination:
+                        type: object
+                        required: [page, pageSize, total, totalPages]
+                        properties:
+                          page: { type: integer, minimum: 1 }
+                          pageSize: { type: integer, minimum: 1, maximum: 100 }
+                          total: { type: integer, minimum: 0 }
+                          totalPages: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   responses:
+    ValidationError:
+      description: Invalid JSON, resource ID or request validation failure.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unauthenticated:
+      description: Missing or invalid access token, or inactive session.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Forbidden:
+      description: Current role does not permit this operation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Resource is missing or belongs to another organization.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Conflict:
+      description: Shipment reference or airport IATA code already exists in this organization.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    InternalError:
+      description: Internal failure; no internal details are exposed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     SessionResponse:
       description: Authenticated; responses must not be cached.
       headers:
@@ -194,6 +409,74 @@ components:
           schema: { type: object }
           example: {}
   schemas:
+    LocationType:
+      type: string
+      enum: [CITY, WAREHOUSE, AIRPORT, OTHER]
+    CreateLocation:
+      type: object
+      additionalProperties: false
+      required: [name, type, countryCode, latitude, longitude]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 255 }
+        type: { $ref: '#/components/schemas/LocationType' }
+        countryCode: { type: string, pattern: '^[A-Za-z]{2}$' }
+        city: { type: [string, 'null'], minLength: 1, maxLength: 100 }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        iataCode:
+          type: [string, 'null']
+          pattern: '^[A-Za-z]{3}$'
+          description: Non-null values are allowed only for airports.
+    Location:
+      type: object
+      required: [id, organizationId, name, type, countryCode, city, latitude, longitude, iataCode, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        organizationId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/LocationType' }
+        countryCode: { type: string }
+        city: { type: [string, 'null'] }
+        latitude: { type: number }
+        longitude: { type: number }
+        iataCode: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ShipmentStatus:
+      type: string
+      enum: [DRAFT, PLANNED, IN_PROGRESS, COMPLETED, CANCELLED]
+    CreateShipment:
+      type: object
+      additionalProperties: false
+      required: [referenceNumber, originLocationId, destinationLocationId]
+      properties:
+        referenceNumber: { type: string, minLength: 1, maxLength: 100 }
+        originLocationId: { type: string, format: uuid }
+        destinationLocationId: { type: string, format: uuid }
+        description: { type: [string, 'null'], maxLength: 10000 }
+    Shipment:
+      type: object
+      required: [id, organizationId, referenceNumber, originLocationId, destinationLocationId, status, description, createdBy, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        referenceNumber: { type: string }
+        originLocationId: { type: string, format: uuid }
+        destinationLocationId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        description: { type: [string, 'null'] }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ShipmentResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [shipment]
+          properties:
+            shipment: { $ref: '#/components/schemas/Shipment' }
     User:
       type: object
       required: [id, organizationId, email, firstName, lastName, role]

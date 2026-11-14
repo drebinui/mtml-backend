@@ -8,6 +8,8 @@ import { createLifecycle, type ApplicationLifecycle } from './lifecycle/applicat
 import { registerProcessHandlers } from './lifecycle/process-handlers';
 import { createReadinessCheck } from './modules/diagnostics/readiness.service';
 import { AuthService } from './modules/auth/auth.service';
+import { ShipmentsService } from './modules/shipments/shipments.service';
+import { LocationsService } from './modules/locations/locations.service';
 
 let removeProcessHandlers = () => {};
 let lifecycle: ApplicationLifecycle | undefined;
@@ -21,7 +23,7 @@ const checkReadiness = createReadinessCheck({
 lifecycle = createLifecycle({
   server: createServer(createApp(logger, checkReadiness, {
     service: new AuthService(db, env.JWT_ACCESS_SECRET), secureCookie: env.APP_ENV !== 'local',
-  })),
+  }, { shipments: new ShipmentsService(db), locations: new LocationsService(db) })),
   logger,
   port: env.PORT,
   startupTimeoutMs: env.STARTUP_TIMEOUT_MS,
