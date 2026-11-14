@@ -1,0 +1,50 @@
+# Testing
+
+Use Node.js 24, matching the Docker image. Install locked dependencies with `npm ci`.
+Vitest runs TypeScript tests in Node.js; Supertest exercises Express through temporary
+local HTTP listeners without starting `src/server.ts`.
+
+## Commands
+
+```bash
+npm test                  # All unit and integration tests, one run
+npm run test:unit         # Unit tests only
+npm run test:integration  # HTTP and optional database integration tests
+npm run test:watch        # Watch mode for local development
+```
+
+These commands do not run TypeScript typechecking or the production build.
+Vitest transpiles test sources but does not replace `npm run typecheck` or `npm run build`.
+
+`vitest.config.mts` explicitly selects `tests/unit/**/*.test.ts` and
+`tests/integration/**/*.test.ts`, uses `NODE_ENV=test`, restores spies and stubbed
+environment variables, and limits test and hook execution time.
+Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for their prerequisites.
+
+## Foundation coverage
+
+- Configuration: defaults, invalid values, numeric boundaries, secret-safe errors,
+  `.env.local` loading and override precedence, injected DEV/PROD settings and `.env.example`.
+- Diagnostics: independent liveness, readiness success/failure, timeout, recovery,
+  lifecycle state, HEAD semantics, non-cacheable responses and request IDs.
+- Errors: JSON 404 across methods, known application errors, Zod issues, malformed or
+  oversized JSON, unsupported encodings/charsets, asynchronous failures, safe production
+  responses, partial-response failures and single completion logging.
+- Logging: structured output, filtering, redaction, child context and correlation.
+- Lifecycle: dependency checks, startup cancellation, shutdown deadlines, request draining,
+  port conflicts, repeated signals and fatal process events.
+
+Configuration tests use temporary files. HTTP tests inject dependency checks and do not
+require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.
+Supertest and HTTP lifecycle tests need permission to bind ephemeral loopback ports.
+
+## Optional PostgreSQL integration
+
+Without `TEST_DATABASE_URL`, three database integration tests are skipped explicitly.
+To run them, provision a dedicated local PostgreSQL database whose name ends in `_test`
+and supply its URL through the process environment. Never use DEV or PROD databases.
+Tests create Knex migration metadata in that dedicated database.
+
+See `DATABASE.md` for the database test command. `.env.local` is not used to select the
+integration-test database. A passing default test run does not establish real PostgreSQL
+or Redis availability; that is verified separately by deployment probes and Docker checks.

@@ -1,0 +1,17 @@
+# Allow only application sources, build configuration and tests into the context.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.test.json
+!vitest.config.mts
+!src/
+!src/**
+!tests/
+!tests/**
+
+# Keep secrets excluded even if they appear inside an allowed directory.
+**/.env*
+**/.npmrc
+**/*.pem
+**/*.key
