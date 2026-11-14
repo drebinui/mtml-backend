@@ -100,6 +100,21 @@ the claimed family. Logout and reuse revocation therefore invalidate access toke
 Current organization and role come from PostgreSQL; a mismatched organization is rejected.
 All session endpoints return `Cache-Control: no-store`.
 
+## Role authorization
+
+Use `requireRoles` after `authenticate` on routes that need role restrictions:
+
+```typescript
+router.post('/shipments', authenticate(authService), requireRoles('admin', 'dispatcher'), createShipment);
+```
+
+Roles are checked against the current user loaded from PostgreSQL, not client input or stale JWT
+claims. Missing authentication returns 401; a role outside the explicit list returns 403.
+An empty list denies every role. Admin has no implicit bypass or global organization access.
+Existing authentication endpoints keep their current access rules; `/users/me` allows every
+authenticated role. Tenant isolation must also be enforced in resource queries using the
+authenticated user's `organizationId`.
+
 ## Password storage
 
 Passwords use asynchronous Node.js `crypto.scrypt` with a fresh 16-byte random salt,

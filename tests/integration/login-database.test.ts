@@ -94,6 +94,35 @@ describe.skipIf(!databaseUrl)('authentication with PostgreSQL', { timeout: 20000
     expect(await db('refresh_tokens')).toHaveLength(1);
   });
 
+  it('completes login -> me -> refresh -> me -> logout -> me (401)', async () => {
+    const { app, logs } = fixture();
+    const browser = request.agent(app);
+
+    const login = await browser.post('/api/v1/auth/login')
+      .send({ email: 'admin@example.com', password }).expect(200);
+    const firstToken = login.body.data.accessToken;
+    const firstMe = await browser.get('/api/v1/users/me')
+      .auth(firstToken, { type: 'bearer' }).expect(200);
+    expect(firstMe.body.data.user).toMatchObject({ id: userId, organizationId, role: 'admin' });
+
+    // The agent stores and replaces cookies, as a browser would.
+    const refresh = await browser.post('/api/v1/auth/refresh').send({}).expect(200);
+    const newToken = refresh.body.data.accessToken;
+    expect(newToken).not.toBe(firstToken);
+    const refreshedMe = await browser.get('/api/v1/users/me')
+      .auth(newToken, { type: 'bearer' }).expect(200);
+    expect(refreshedMe.body).toEqual(firstMe.body);
+
+    await browser.post('/api/v1/auth/logout').send({}).expect(204);
+    for (const token of [firstToken, newToken]) {
+      await browser.get('/api/v1/users/me').auth(token, { type: 'bearer' }).expect(401);
+      expect(logs.output()).not.toContain(token);
+    }
+    await browser.post('/api/v1/auth/refresh').send({}).expect(401);
+    expect(await db('refresh_tokens').whereNull('revoked_at')).toHaveLength(0);
+    expect(logs.output()).not.toContain(password);
+  });
+
   it('rotates tokens atomically and returns the current user through Bearer authentication', async () => {
     const f = fixture();
     const initial = await session();

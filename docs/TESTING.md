@@ -39,6 +39,8 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
   errors, rate limits, session persistence failure and secret-safe logging.
 - Sessions: atomic refresh rotation, committed family revocation after reuse, concurrent
   refresh/logout, rollback on insert failure, expiration, JWT middleware and `/users/me`.
+- Authorization: explicit role allowlists, current database roles over stale JWT claims,
+  rejected client-supplied roles, missing authentication and revoked sessions.
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.
