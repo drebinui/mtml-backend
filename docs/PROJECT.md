@@ -293,7 +293,8 @@ Cancellation should be handled explicitly.
 
 A shipment should not be marked completed unless its required transportation legs are completed.
 
-The precise status transition matrix must be defined before implementing the status update API.
+Implemented transition rules, completion conditions and command-event semantics are documented
+in `docs/SHIPMENTS.md` and `docs/SHIPMENT-LEGS.md`.
 
 ## 7. REST API
 

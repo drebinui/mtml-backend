@@ -1,7 +1,15 @@
 import type { Knex } from 'knex';
 import { AppError } from '../../errors/app-error';
 import * as repository from './shipments.repository';
-import type { CreateShipment, ListShipments } from './shipments.schema';
+import type { CreateShipment, ListEvents, ListShipments, UpdateShipment } from './shipments.schema';
+
+const transitions: Record<repository.Shipment['status'], readonly repository.Shipment['status'][]> = {
+  DRAFT: ['PLANNED', 'CANCELLED'],
+  PLANNED: ['IN_PROGRESS', 'CANCELLED'],
+  IN_PROGRESS: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
 
 function shipmentDto(row: repository.Shipment) {
   return {
@@ -45,10 +53,62 @@ export class ShipmentsService {
     return shipmentDto(shipment);
   }
 
+  async update(actor: { id: string; organizationId: string }, id: string, input: UpdateShipment) {
+    try {
+      return await this.db.transaction(async (trx) => {
+        const current = await repository.lockShipment(trx, actor.organizationId, id);
+        if (!current) throw new AppError('NOT_FOUND');
+        const data = {
+          reference_number: input.referenceNumber ?? current.reference_number,
+          origin_location_id: input.originLocationId ?? current.origin_location_id,
+          destination_location_id: input.destinationLocationId ?? current.destination_location_id,
+          description: input.description === undefined ? current.description : input.description,
+          status: input.status ?? current.status,
+        };
+        if (data.status !== current.status) {
+          if (!transitions[current.status].includes(data.status)) throw new AppError('BUSINESS_RULE_VIOLATION');
+          if (data.status === 'COMPLETED') {
+            const legs = (await repository.legStatuses(trx, id)).filter((leg) => leg.status !== 'CANCELLED');
+            if (!legs.length || legs.some((leg) => leg.status !== 'COMPLETED')) {
+              throw new AppError('BUSINESS_RULE_VIOLATION');
+            }
+          }
+        }
+        const ids = [...new Set([data.origin_location_id, data.destination_location_id])];
+        const locations = await repository.lockLocations(trx, actor.organizationId, ids);
+        if (locations.length !== ids.length) throw new AppError('NOT_FOUND');
+        const updated = await repository.updateShipment(trx, id, data);
+        if (data.status !== current.status) {
+          await repository.recordEvent(trx, {
+            shipment_id: id, created_by: actor.id, event_type: 'SHIPMENT_STATUS_CHANGED',
+            metadata: { from: current.status, to: data.status },
+          });
+        }
+        return shipmentDto(updated);
+      });
+    } catch (error) {
+      const failure = error as { code?: string; constraint?: string } | null;
+      if (failure?.code === '23505' && failure.constraint === 'shipments_organization_reference_unique') {
+        throw new AppError('CONFLICT');
+      }
+      throw error;
+    }
+  }
+
   async list(organizationId: string, filter: ListShipments) {
     return this.db.transaction(async (trx) => {
       const { rows, total } = await repository.listShipments(trx, organizationId, filter);
       return { shipments: rows.map(shipmentDto), pagination: {
+        page: filter.page, pageSize: filter.pageSize, total, totalPages: Math.ceil(total / filter.pageSize),
+      } };
+    }, { isolationLevel: 'repeatable read', readOnly: true });
+  }
+
+  async events(organizationId: string, id: string, filter: ListEvents) {
+    return this.db.transaction(async (trx) => {
+      if (!await repository.findShipment(trx, organizationId, id)) throw new AppError('NOT_FOUND');
+      const { rows, total } = await repository.listEvents(trx, id, filter);
+      return { events: rows, pagination: {
         page: filter.page, pageSize: filter.pageSize, total, totalPages: Math.ceil(total / filter.pageSize),
       } };
     }, { isolationLevel: 'repeatable read', readOnly: true });

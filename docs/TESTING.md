@@ -45,6 +45,14 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
   validation, duplicate references, pagination, filtering and rollback after event failure.
 - Locations (PostgreSQL): creation, role restrictions, shared and owned visibility, coordinates,
   IATA constraints and concurrent duplicates, pagination, filters and location-to-shipment workflow.
+- Carriers (PostgreSQL): creation, roles, shared and owned visibility, transport-mode validation
+  and filtering, duplicate names, pagination and tenant-scoped totals.
+- Shipment legs (PostgreSQL): parent and resource isolation, carrier mode, planned date validation,
+  numeric ordering, pagination, duplicate sequences, atomic events and rollback after failure.
+- Resource updates: partial shipment and leg edits, null clearing, merged date/carrier checks,
+  immutable ownership, role and tenant boundaries, event history and leg details.
+- Lifecycle: approved status transitions, terminal states, completion checks, command events,
+  rollback after either of two event inserts fails and concurrent completion versus leg creation.
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.

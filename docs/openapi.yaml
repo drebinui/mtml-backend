@@ -250,6 +250,38 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateShipment
+      summary: Partially update a shipment in the current organization
+      description: >-
+        Requires admin or dispatcher. Omitted fields are preserved. Status transitions are
+        DRAFT to PLANNED to IN_PROGRESS to COMPLETED; cancellation is allowed from a non-terminal
+        status. Completion requires at least one non-cancelled leg and all such legs completed.
+        Status events are saved atomically. Repeating the current status adds no duplicate event.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateShipment' }
+      responses:
+        '200':
+          description: Updated shipment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /locations:
     post:
       operationId: createLocation
@@ -337,8 +369,312 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /carriers:
+    post:
+      operationId: createCarrier
+      summary: Create a carrier in the current organization
+      description: >-
+        Requires admin or dispatcher. Each carrier supports one transport mode. Name is
+        trimmed; duplicate names are allowed. Organization is assigned by the server.
+        Shared carriers cannot be created through this endpoint.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCarrier' }
+      responses:
+        '201':
+          description: Created carrier.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [carrier]
+                    properties:
+                      carrier: { $ref: '#/components/schemas/Carrier' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listCarriers
+      summary: List shared carriers and carriers of the current organization
+      description: >-
+        Available to all authenticated roles. The transport filter applies to both shared
+        and owned carriers. Ordered by createdAt DESC, id DESC. Responses are not cacheable.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: transportMode
+          in: query
+          schema: { $ref: '#/components/schemas/TransportMode' }
+      responses:
+        '200':
+          description: Accessible carriers and pagination from a consistent database snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [carriers, pagination]
+                    properties:
+                      carriers:
+                        type: array
+                        items: { $ref: '#/components/schemas/Carrier' }
+                      pagination:
+                        type: object
+                        required: [page, pageSize, total, totalPages]
+                        properties:
+                          page: { type: integer, minimum: 1 }
+                          pageSize: { type: integer, minimum: 1, maximum: 100 }
+                          total: { type: integer, minimum: 0 }
+                          totalPages: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /shipments/{shipmentId}/legs:
+    parameters:
+      - name: shipmentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: createShipmentLeg
+      summary: Add a pending leg to a shipment in the current organization
+      description: >-
+        Requires admin or dispatcher. Locations and optional carrier must be shared or owned
+        by this organization. Carrier mode must match the leg. The leg and its LEG_CREATED
+        event are saved atomically. Sequence must be positive and unique within the shipment.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateShipmentLeg' }
+      responses:
+        '201':
+          description: Created leg with PENDING status and null actual times.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [leg]
+                    properties:
+                      leg: { $ref: '#/components/schemas/ShipmentLeg' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: Carrier transport mode does not match the leg.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listShipmentLegs
+      summary: List shipment legs in sequence order
+      description: >-
+        Available to all authenticated roles within the shipment's organization.
+        Missing and foreign parent shipments return the same 404. Existing shipments
+        without legs return an empty list. Responses are not cacheable.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/LegStatus' }
+        - name: transportMode
+          in: query
+          schema: { $ref: '#/components/schemas/TransportMode' }
+      responses:
+        '200':
+          description: Legs ordered by numeric sequence ascending and pagination from one snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [legs, pagination]
+                    properties:
+                      legs:
+                        type: array
+                        items: { $ref: '#/components/schemas/ShipmentLeg' }
+                      pagination:
+                        type: object
+                        required: [page, pageSize, total, totalPages]
+                        properties:
+                          page: { type: integer, minimum: 1 }
+                          pageSize: { type: integer, minimum: 1, maximum: 100 }
+                          total: { type: integer, minimum: 0 }
+                          totalPages: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /shipments/{id}/events:
+    get:
+      operationId: listShipmentEvents
+      summary: Get shipment event history in the current organization
+      description: Events are ordered by createdAt ASC, id ASC; responses are not cacheable.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: eventType
+          in: query
+          schema: { $ref: '#/components/schemas/ShipmentEventType' }
+        - name: shipmentLegId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: History and pagination from a consistent database snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [events, pagination]
+                    properties:
+                      events:
+                        type: array
+                        items: { $ref: '#/components/schemas/ShipmentEvent' }
+                      pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /legs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getShipmentLeg
+      summary: Get leg details through its parent organization
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Leg details; response is not cacheable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LegResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateShipmentLeg
+      summary: Partially update a leg in the current organization
+      description: >-
+        Requires admin or dispatcher. Validates the merged state, including dates and carrier
+        mode. Transitions are PENDING to READY to IN_PROGRESS to COMPLETED, with cancellation
+        from any non-terminal state. Completed or cancelled parent shipments reject changes.
+        Status and carrier events are generated by the server and saved atomically with the leg.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateShipmentLeg' }
+      responses:
+        '200':
+          description: Updated leg.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LegResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /legs/{id}/events:
+    post:
+      operationId: recordLegEvent
+      summary: Execute a leg status or carrier command and record its event
+      description: >-
+        Requires admin or dispatcher. Uses the same validation, locking and transaction logic
+        as PATCH. Supports only LEG_STATUS_CHANGED and CARRIER_ASSIGNED. The server derives
+        actor, parent IDs, timestamp and from/to metadata. An unchanged command returns 422.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LegEventCommand' }
+      responses:
+        '201':
+          description: Recorded event; the leg was changed in the same transaction.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [event]
+                    properties:
+                      event: { $ref: '#/components/schemas/ShipmentEvent' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   responses:
+    BusinessRuleViolation:
+      description: Invalid transition, incomplete shipment, closed parent, date order or carrier mode mismatch.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     ValidationError:
       description: Invalid JSON, resource ID or request validation failure.
       content:
@@ -360,7 +696,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
     Conflict:
-      description: Shipment reference or airport IATA code already exists in this organization.
+      description: Duplicate shipment reference, airport IATA code or leg sequence within its scope.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -409,6 +745,147 @@ components:
           schema: { type: object }
           example: {}
   schemas:
+    Pagination:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+    UpdateShipment:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        referenceNumber: { type: string, minLength: 1, maxLength: 100 }
+        originLocationId: { type: string, format: uuid }
+        destinationLocationId: { type: string, format: uuid }
+        description: { type: [string, 'null'], maxLength: 10000 }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+    UpdateShipmentLeg:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        sequence: { type: integer, minimum: 1, maximum: 2147483647 }
+        transportMode: { $ref: '#/components/schemas/TransportMode' }
+        originLocationId: { type: string, format: uuid }
+        destinationLocationId: { type: string, format: uuid }
+        carrierId: { type: [string, 'null'], format: uuid }
+        plannedDepartureAt: { type: [string, 'null'], format: date-time }
+        plannedArrivalAt: { type: [string, 'null'], format: date-time }
+        actualDepartureAt: { type: [string, 'null'], format: date-time }
+        actualArrivalAt: { type: [string, 'null'], format: date-time }
+        status: { $ref: '#/components/schemas/LegStatus' }
+    LegResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [leg]
+          properties:
+            leg: { $ref: '#/components/schemas/ShipmentLeg' }
+    ShipmentEventType:
+      type: string
+      enum: [SHIPMENT_CREATED, SHIPMENT_STATUS_CHANGED, LEG_CREATED, LEG_STATUS_CHANGED, CARRIER_ASSIGNED]
+    ShipmentEvent:
+      type: object
+      required: [id, shipmentId, shipmentLegId, eventType, description, metadata, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        shipmentId: { type: string, format: uuid }
+        shipmentLegId: { type: [string, 'null'], format: uuid }
+        eventType: { $ref: '#/components/schemas/ShipmentEventType' }
+        description: { type: [string, 'null'] }
+        metadata: { type: object, additionalProperties: true }
+        createdBy: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+    LegEventCommand:
+      discriminator:
+        propertyName: eventType
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [eventType, metadata]
+          properties:
+            eventType: { type: string, const: LEG_STATUS_CHANGED }
+            description: { type: [string, 'null'], minLength: 1, maxLength: 2000 }
+            metadata:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/LegStatus' }
+        - type: object
+          additionalProperties: false
+          required: [eventType, metadata]
+          properties:
+            eventType: { type: string, const: CARRIER_ASSIGNED }
+            description: { type: [string, 'null'], minLength: 1, maxLength: 2000 }
+            metadata:
+              type: object
+              additionalProperties: false
+              required: [carrierId]
+              properties:
+                carrierId: { type: [string, 'null'], format: uuid }
+    LegStatus:
+      type: string
+      enum: [PENDING, READY, IN_PROGRESS, COMPLETED, CANCELLED]
+    CreateShipmentLeg:
+      type: object
+      additionalProperties: false
+      required: [sequence, transportMode, originLocationId, destinationLocationId]
+      properties:
+        sequence: { type: integer, minimum: 1, maximum: 2147483647 }
+        transportMode: { $ref: '#/components/schemas/TransportMode' }
+        originLocationId: { type: string, format: uuid }
+        destinationLocationId: { type: string, format: uuid }
+        carrierId: { type: [string, 'null'], format: uuid }
+        plannedDepartureAt: { type: [string, 'null'], format: date-time }
+        plannedArrivalAt:
+          type: [string, 'null']
+          format: date-time
+          description: Must not precede departure when both are supplied; a timezone is required.
+    ShipmentLeg:
+      type: object
+      required: [id, shipmentId, sequence, transportMode, carrierId, originLocationId, destinationLocationId, status, plannedDepartureAt, plannedArrivalAt, actualDepartureAt, actualArrivalAt, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        shipmentId: { type: string, format: uuid }
+        sequence: { type: integer, minimum: 1 }
+        transportMode: { $ref: '#/components/schemas/TransportMode' }
+        carrierId: { type: [string, 'null'], format: uuid }
+        originLocationId: { type: string, format: uuid }
+        destinationLocationId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/LegStatus' }
+        plannedDepartureAt: { type: [string, 'null'], format: date-time }
+        plannedArrivalAt: { type: [string, 'null'], format: date-time }
+        actualDepartureAt: { type: [string, 'null'], format: date-time }
+        actualArrivalAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TransportMode:
+      type: string
+      enum: [ROAD, AIR]
+    CreateCarrier:
+      type: object
+      additionalProperties: false
+      required: [name, transportMode]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 255 }
+        transportMode: { $ref: '#/components/schemas/TransportMode' }
+    Carrier:
+      type: object
+      required: [id, organizationId, name, transportMode, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        organizationId: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        transportMode: { $ref: '#/components/schemas/TransportMode' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     LocationType:
       type: string
       enum: [CITY, WAREHOUSE, AIRPORT, OTHER]

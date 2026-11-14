@@ -9,6 +9,8 @@ are limited to their organization; foreign resources return the same 404 as miss
 | POST | `/api/v1/shipments` | admin, dispatcher | 201 with `{ data: { shipment } }` and a Location header |
 | GET | `/api/v1/shipments` | admin, dispatcher, customer | 200 with `{ data: { shipments, pagination } }` |
 | GET | `/api/v1/shipments/:id` | admin, dispatcher, customer | 200 with `{ data: { shipment } }` |
+| PATCH | `/api/v1/shipments/:id` | admin, dispatcher | 200 with `{ data: { shipment } }` |
+| GET | `/api/v1/shipments/:id/events` | all authenticated roles | 200 with `{ data: { events, pagination } }` |
 
 ## Create
 
@@ -51,5 +53,34 @@ Results are ordered by `createdAt DESC, id DESC`. Pagination includes `page`, `p
 and `totalPages` (zero for an empty result). Rows and total are read from one repeatable-read
 snapshot. Concurrent changes between separate page requests can still shift offset pagination.
 
-This step does not add shipment updates, status transitions, legs, caching or events
-over WebSocket. The OpenAPI contract is in `openapi.yaml`.
+## Update and history
+
+PATCH accepts any non-empty subset of `referenceNumber`, `originLocationId`,
+`destinationLocationId`, `description` and `status`. Omitted fields are preserved; `description: null`
+clears it. The same location ownership and reference uniqueness checks apply as on creation.
+Organization, creator, IDs and timestamps cannot be assigned by the client.
+
+Status transitions are `DRAFT → PLANNED → IN_PROGRESS → COMPLETED`. Cancellation is allowed
+from DRAFT, PLANNED or IN_PROGRESS. COMPLETED and CANCELLED cannot transition to another status.
+Skipping or reversing transitions returns 422. Repeating the current status in PATCH succeeds
+without creating a duplicate event. Shipment metadata remains editable after completion/cancellation.
+
+Completion requires at least one non-cancelled leg, with every non-cancelled leg COMPLETED.
+Status changes append `SHIPMENT_STATUS_CHANGED` with `{ from, to }` metadata in the same
+transaction as the update. Parent-row locking serializes completion against leg mutations.
+Shipment status is changed explicitly; it is not recalculated automatically from leg statuses.
+Cancelling the shipment does not automatically change its leg statuses.
+
+History is ordered by `createdAt ASC, id ASC`. Optional query parameters are `page`, `pageSize`,
+`eventType` and `shipmentLegId`; pagination limits match the shipment list. Existing event types
+are `SHIPMENT_CREATED`, `SHIPMENT_STATUS_CHANGED`, `LEG_CREATED`, `LEG_STATUS_CHANGED` and
+`CARRIER_ASSIGNED`. A foreign leg filter never exposes events from another shipment.
+Missing and foreign parent shipments return 404; an existing parent without events returns 200.
+
+Events contain `id`, `shipmentId`, nullable `shipmentLegId`, `eventType`, nullable `description`,
+`metadata`, nullable `createdBy` and `createdAt`. History is append-only and records lifecycle
+and carrier changes, not every metadata edit.
+
+Create and list transportation legs through `/api/v1/shipments/:shipmentId/legs`
+(see `SHIPMENT-LEGS.md`). Caching and WebSocket events are not implemented yet.
+The OpenAPI contract is in `openapi.yaml`.
