@@ -24,7 +24,7 @@ Volumes do not replace database backups.
 
 ```bash
 docker build --target runtime -t mtms-backend:local .
-docker compose --profile backend up -d --build --wait
+docker compose --env-file .env.local --profile backend up -d --build --wait
 curl http://127.0.0.1:3001/health
 ```
 
@@ -32,6 +32,9 @@ The backend profile is an optional local container check. It uses Compose servic
 `postgres:5432` and `redis:6379`, not macOS loopback addresses. Its `APP_ENV=dev`
 exercises container configuration locally and does not deploy to a remote DEV environment.
 Without the profile, Compose starts only the database and Redis.
+The HTTP server requires `JWT_ACCESS_SECRET`; configure it in `.env.local` for this local
+profile check. Compose receives it through `--env-file`; the file is not copied into the image.
+The Docker smoke test injects a separate random test secret automatically.
 
 After building `mtms-backend:local`, run `npm run test:docker` to verify the image
 and persistence. This creates an isolated, randomly named Compose project without
@@ -55,7 +58,7 @@ must be injected when starting a container.
 
 Build and tag an image once, validate it in DEV, then promote the same image digest to PROD.
 Use `NODE_ENV=production` in both environments and set `APP_ENV=dev` or `APP_ENV=prod`.
-Provide independent `DATABASE_URL`, `REDIS_URL` and other required settings through
+Provide independent `DATABASE_URL`, `REDIS_URL`, `JWT_ACCESS_SECRET` and other required settings through
 the hosting platform or secret manager. No secrets belong in Docker build arguments or images.
 The image defaults to `APP_ENV=dev`; PROD must set its environment explicitly.
 

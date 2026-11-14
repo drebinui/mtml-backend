@@ -6,6 +6,7 @@ export const errorDefinitions = {
   FORBIDDEN: { status: 403, message: 'Access denied' },
   NOT_FOUND: { status: 404, message: 'Resource not found' },
   CONFLICT: { status: 409, message: 'Resource conflict' },
+  TOO_MANY_REQUESTS: { status: 429, message: 'Too many requests' },
   PAYLOAD_TOO_LARGE: { status: 413, message: 'Request body is too large' },
   UNSUPPORTED_MEDIA_TYPE: { status: 415, message: 'Unsupported request encoding or charset' },
   BUSINESS_RULE_VIOLATION: { status: 422, message: 'Operation violates a business rule' },

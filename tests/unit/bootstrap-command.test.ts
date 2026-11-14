@@ -10,7 +10,7 @@ const local = {
 } as const;
 const valid = {
   organizationName: ' Example ', email: ' ADMIN@Example.com ',
-  firstName: ' Alice ', lastName: ' Admin ', password: '  long passphrase  ',
+  firstName: ' Alice ', lastName: ' Admin ', password: 'testpass',
 };
 
 describe('bootstrap command', () => {
@@ -69,7 +69,7 @@ describe('bootstrap command', () => {
   });
 
   it.each([
-    { password: 'short' }, { password: ' '.repeat(20) }, { password: 'x'.repeat(129) },
+    { password: 'x'.repeat(7) }, { password: ' '.repeat(20) }, { password: 'x'.repeat(129) },
     { organizationName: '  ' }, { organizationName: 'x'.repeat(256) },
     { email: 'not-an-email' }, { firstName: '' }, { lastName: 'x'.repeat(101) },
   ])('rejects invalid bootstrap data (%j)', (overrides) => {

@@ -1,0 +1,123 @@
+openapi: 3.1.0
+info:
+  title: MTMS API
+  version: 1.0.0
+  description: Authentication contract for the current incremental implementation.
+servers:
+  - url: /api/v1
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      summary: Authenticate an existing user
+      description: >-
+        Returns a 15-minute access JWT in JSON and a seven-day opaque refresh token in
+        an HttpOnly, SameSite=Strict cookie scoped to /api/v1/auth. Secure is enabled in
+        DEV/PROD. Supports same-origin browsers; CORS is not enabled. Limited to ten
+        attempts per IP per minute per process. Refresh and logout are not yet implemented.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, format: password, minLength: 1, maxLength: 128 }
+      responses:
+        '200':
+          description: Authenticated; responses must not be cached.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: refresh_token cookie; raw refresh values are never returned in JSON.
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [accessToken, tokenType, expiresIn, user]
+                    properties:
+                      accessToken: { type: string }
+                      tokenType: { type: string, const: Bearer }
+                      expiresIn: { type: integer, const: 900 }
+                      user:
+                        type: object
+                        required: [id, organizationId, email, firstName, lastName, role]
+                        properties:
+                          id: { type: string, format: uuid }
+                          organizationId: { type: string, format: uuid }
+                          email: { type: string, format: email }
+                          firstName: { type: string }
+                          lastName: { type: string }
+                          role: { type: string, enum: [admin, dispatcher, customer] }
+        '400':
+          description: Invalid JSON or request validation failure.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: Unknown email or incorrect password; both return UNAUTHENTICATED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: Cross-site browser request rejected.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          description: JSON body exceeds the application size limit.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '415':
+          description: Request must use application/json with a supported encoding and charset.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: Too many login attempts.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Seconds until another attempt may be made.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500':
+          description: Internal failure; no tokens are issued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            requestId: { type: string, format: uuid }
+            details:
+              type: array
+              items:
+                type: object
+                required: [path, code]
+                properties:
+                  path:
+                    type: array
+                    items:
+                      type: [string, integer]
+                  code: { type: string }

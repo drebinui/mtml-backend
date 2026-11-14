@@ -35,6 +35,8 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
   port conflicts, repeated signals and fatal process events.
 - Authentication foundation: salted scrypt hashes, password verification, bootstrap validation,
   local-only command guards and secret-safe CLI errors (see `AUTH.md`).
+- Login: JWT signatures and expiration, browser cookies, input validation, generic authentication
+  errors, rate limits, session persistence failure and secret-safe logging.
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.
@@ -48,6 +50,7 @@ and supply its URL through the process environment. Never use DEV or PROD databa
 Tests create Knex migration metadata in that dedicated database. Bootstrap tests additionally
 verify initial administrator creation, repeat rejection, transaction rollback and concurrent
 attempts in their own temporary schema.
+Login database tests use another temporary schema to verify real password checks and refresh-hash storage.
 
 See `DATABASE.md` for the database test command. `.env.local` is not used to select the
 integration-test database. A passing default test run does not establish real PostgreSQL

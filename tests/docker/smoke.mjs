@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -19,6 +19,8 @@ writeFileSync(override, `services:
     ports: !reset []
   backend:
     ports: !reset []
+    environment:
+      JWT_ACCESS_SECRET: ${randomBytes(32).toString('hex')}
 `);
 
 const prefix = ['compose', '-p', project, '-f', join(root, 'compose.yaml'),

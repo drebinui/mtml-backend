@@ -52,6 +52,7 @@ services:
       PORT: "3000"
       DATABASE_URL: postgresql://mtms:mtms_local_password@postgres:5432/mtms_local
       REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
     ports:
       - "127.0.0.1:3001:3000"
     depends_on:

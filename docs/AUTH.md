@@ -1,9 +1,74 @@
 # Authentication foundation
 
-The first step provides password hashing and a local bootstrap command. Public registration
-and authentication endpoints are not implemented yet. Token transport will be selected before
-implementing login. The planned access token is JWT; refresh tokens will be random strings
-with only their SHA-256 hashes stored in PostgreSQL.
+Password hashing, local administrator bootstrap and `POST /api/v1/auth/login` are implemented.
+The first client is a browser: access tokens are returned in JSON, and opaque refresh tokens
+are sent through an HttpOnly cookie. Only their SHA-256 hashes are stored in PostgreSQL.
+Public registration, refresh rotation, logout and `/users/me` are not implemented yet.
+
+Login code is organized in three files: `auth.routes.ts` handles HTTP and input validation,
+`auth.service.ts` checks credentials and issues tokens, and `auth.repository.ts` queries PostgreSQL.
+
+## Login
+
+The HTTP server requires `JWT_ACCESS_SECRET`: use a randomly generated secret of at least
+32 characters in `.env.local` for LOCAL and injected configuration for DEV/PROD.
+For example, generate one using `openssl rand -hex 32` and save it securely in configuration.
+Database and bootstrap commands do not require this secret. `JWT_REFRESH_SECRET` is unused:
+refresh tokens are random strings rather than JWTs. Never commit real secrets.
+
+Send `Content-Type: application/json` to `POST /api/v1/auth/login`:
+
+```json
+{ "email": "admin@example.com", "password": "your-password" }
+```
+
+Successful responses use status 200:
+
+```json
+{
+  "data": {
+    "accessToken": "<signed JWT>",
+    "tokenType": "Bearer",
+    "expiresIn": 900,
+    "user": {
+      "id": "<user UUID>",
+      "organizationId": "<organization UUID>",
+      "email": "admin@example.com",
+      "firstName": "Local",
+      "lastName": "Admin",
+      "role": "admin"
+    }
+  }
+}
+```
+
+JWTs use HS256, issuer `mtms`, audience `mtms-api`, and a 15-minute expiration. Claims include
+`sub` (user ID), `organizationId`, `role`, `sid` (refresh family), `token_use=access` and a unique `jti`.
+JWTs are signed using [jsonwebtoken](https://github.com/auth0/node-jsonwebtoken).
+The browser should keep the access token in memory and send it as `Authorization: Bearer <token>`
+when protected endpoints become available.
+
+The `refresh_token` cookie contains 32 random bytes encoded as base64url. It uses `HttpOnly`,
+`SameSite=Strict`, `Path=/api/v1/auth` and a seven-day lifetime. `Secure` is enabled for DEV/PROD;
+LOCAL permits HTTP. No Domain is set. Refresh values are absent from JSON responses and logs.
+Every login creates an independent family; existing sessions are not revoked by a new login.
+Until the refresh endpoint is implemented, the cookie cannot renew access tokens.
+
+Email is trimmed and lowercased for a case-insensitive lookup; passwords are preserved exactly.
+Login accepts non-empty passwords up to 128 characters; new passwords follow the bootstrap
+policy below. Invalid input returns 400. Unknown emails and incorrect passwords return the
+same `401 UNAUTHENTICATED` response, with a scrypt derivation performed in both cases.
+Database failures return a safe 500 without issuing tokens. Responses use `Cache-Control: no-store`.
+
+Login allows ten attempts per IP per minute, including successful attempts; further requests
+return `429 TOO_MANY_REQUESTS` with `Retry-After`. The limiter is in memory per process and resets
+on restart. Before scaling horizontally, move it to shared storage or the gateway. Proxy trust
+is not enabled; configure trusted proxies explicitly when deploying behind a gateway.
+
+This step supports same-origin browser access, such as a frontend proxying `/api` to the backend.
+Form submissions and requests marked `Sec-Fetch-Site: cross-site` are rejected. CORS is not
+enabled. A separately hosted browser client will need an explicit origin and CSRF policy.
+The endpoint contract is documented in `openapi.yaml`.
 
 ## Password storage
 
@@ -14,7 +79,7 @@ Each derivation requires approximately 128 MiB; account for concurrent logins be
 Stored hashes use `scrypt$131072$8$1$<salt hex>$<key hex>`.
 Verification accepts only this supported format and compares keys with `timingSafeEqual`.
 
-Bootstrap passwords must contain 15–128 characters and at least one non-whitespace character.
+Bootstrap passwords must contain 8–128 characters and at least one non-whitespace character.
 Passwords are not trimmed or normalized. Identity fields are trimmed, and emails are lowercased.
 
 ## Create the first local administrator
@@ -66,3 +131,6 @@ and input validation. PostgreSQL bootstrap tests require `TEST_DATABASE_URL` poi
 dedicated loopback database whose name ends in `_test` (see `DATABASE.md`). They use a separate
 temporary schema and cover successful creation, repeat rejection, transaction rollback,
 concurrent attempts and invalid input. The application's local database is not used by tests.
+Login HTTP tests verify JWT claims and expiration, cookie flags, validation, authentication
+failures, session persistence failure, rate limits and secret-safe logging. A PostgreSQL login
+test verifies bootstrap-to-login behavior, case-insensitive lookup and stored refresh hashes.

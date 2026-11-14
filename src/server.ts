@@ -7,6 +7,7 @@ import { logger } from './logging';
 import { createLifecycle, type ApplicationLifecycle } from './lifecycle/application';
 import { registerProcessHandlers } from './lifecycle/process-handlers';
 import { createReadinessCheck } from './modules/diagnostics/readiness.service';
+import { AuthService } from './modules/auth/auth.service';
 
 let removeProcessHandlers = () => {};
 let lifecycle: ApplicationLifecycle | undefined;
@@ -18,7 +19,9 @@ const checkReadiness = createReadinessCheck({
   logger,
 });
 lifecycle = createLifecycle({
-  server: createServer(createApp(logger, checkReadiness)),
+  server: createServer(createApp(logger, checkReadiness, {
+    service: new AuthService(db, env.JWT_ACCESS_SECRET), secureCookie: env.APP_ENV !== 'local',
+  })),
   logger,
   port: env.PORT,
   startupTimeoutMs: env.STARTUP_TIMEOUT_MS,
