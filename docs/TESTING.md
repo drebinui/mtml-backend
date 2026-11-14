@@ -33,6 +33,8 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
 - Logging: structured output, filtering, redaction, child context and correlation.
 - Lifecycle: dependency checks, startup cancellation, shutdown deadlines, request draining,
   port conflicts, repeated signals and fatal process events.
+- Authentication foundation: salted scrypt hashes, password verification, bootstrap validation,
+  local-only command guards and secret-safe CLI errors (see `AUTH.md`).
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.
@@ -40,10 +42,12 @@ Supertest and HTTP lifecycle tests need permission to bind ephemeral loopback po
 
 ## Optional PostgreSQL integration
 
-Without `TEST_DATABASE_URL`, three database integration tests are skipped explicitly.
+Without `TEST_DATABASE_URL`, database integration tests are skipped explicitly.
 To run them, provision a dedicated local PostgreSQL database whose name ends in `_test`
 and supply its URL through the process environment. Never use DEV or PROD databases.
-Tests create Knex migration metadata in that dedicated database.
+Tests create Knex migration metadata in that dedicated database. Bootstrap tests additionally
+verify initial administrator creation, repeat rejection, transaction rollback and concurrent
+attempts in their own temporary schema.
 
 See `DATABASE.md` for the database test command. `.env.local` is not used to select the
 integration-test database. A passing default test run does not establish real PostgreSQL

@@ -13,6 +13,7 @@
     "test:integration": "vitest run tests/integration",
     "test:watch": "vitest",
     "test:docker": "node tests/docker/smoke.mjs",
+    "auth:bootstrap": "tsx src/modules/auth/bootstrap.cli.ts",
     "db:check": "tsx src/database/cli.ts check",
     "db:make": "tsx src/database/cli.ts make",
     "db:migrate": "npm run build && node dist/database/cli.js latest",
