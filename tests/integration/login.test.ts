@@ -6,12 +6,14 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app';
 import { AuthService } from '../../src/modules/auth/auth.service';
 import { verifyPassword } from '../../src/modules/auth/password';
-import { findUserByEmail, saveRefreshToken } from '../../src/modules/auth/auth.repository';
+import {
+  findUserByEmail, findUserById, hasActiveSession, saveRefreshToken,
+} from '../../src/modules/auth/auth.repository';
 import { captureLogs } from '../helpers/log-capture';
 
 vi.mock('../../src/modules/auth/password', () => ({ verifyPassword: vi.fn() }));
 vi.mock('../../src/modules/auth/auth.repository', () => ({
-  findUserByEmail: vi.fn(), saveRefreshToken: vi.fn(),
+  findUserByEmail: vi.fn(), findUserById: vi.fn(), hasActiveSession: vi.fn(), saveRefreshToken: vi.fn(),
 }));
 
 const secret = 'test-only-access-secret-32-characters-long';
@@ -33,8 +35,56 @@ function fixture(secureCookie = false) {
 
 beforeEach(() => {
   vi.mocked(findUserByEmail).mockResolvedValue(user);
+  vi.mocked(findUserById).mockResolvedValue(user);
+  vi.mocked(hasActiveSession).mockResolvedValue(true);
   vi.mocked(verifyPassword).mockResolvedValue(true);
   vi.mocked(saveRefreshToken).mockResolvedValue(undefined);
+});
+
+describe('refresh, logout and current user HTTP guards', () => {
+  it.each(['/auth/refresh', '/auth/logout'])('requires a valid cookie for %s', async (path) => {
+    const f = fixture();
+    for (const cookie of ['', 'refresh_token=bad',
+      `refresh_token=${'a'.repeat(43)}; refresh_token=${'b'.repeat(43)}`]) {
+      await request(f.app).post(`/api/v1${path}`).set('Cookie', cookie).send({}).expect(401);
+    }
+    await request(f.app).post(`/api/v1${path}`).send({ refreshToken: 'a'.repeat(43) }).expect(401);
+  });
+
+  it.each(['/auth/refresh', '/auth/logout'])('rejects form input and cross-site requests for %s', async (path) => {
+    const f = fixture();
+    await request(f.app).post(`/api/v1${path}`).type('form').send({}).expect(415);
+    await request(f.app).post(`/api/v1${path}`).set('Sec-Fetch-Site', 'cross-site').send({}).expect(403);
+  });
+
+  it.each(['', 'Basic abc', 'Bearer bad-token', 'Bearer a b'])('rejects invalid Authorization (%j)', async (header) => {
+    await request(fixture().app).get('/api/v1/users/me').set('Authorization', header).expect(401);
+    expect(findUserById).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid JWT signatures, expiration, algorithms and claims', async () => {
+    const claims = {
+      sub: user.id, sid: '91bca02f-c028-4a0d-8c11-6744b904accc', organizationId: user.organization_id,
+      role: user.role, token_use: 'access', jti: '8f535e82-b2e6-49be-a9ab-bf50b6d905c4',
+    };
+    const options: jwt.SignOptions = { algorithm: 'HS256', issuer: 'mtms', audience: 'mtms-api', expiresIn: 900 };
+    const tokens = [
+      jwt.sign(claims, 'wrong-signing-secret', options),
+      jwt.sign(claims, secret, { ...options, expiresIn: -1 }),
+      jwt.sign(claims, secret, { ...options, algorithm: 'HS384' }),
+      jwt.sign(claims, secret, { ...options, issuer: 'other' }),
+      jwt.sign(claims, secret, { ...options, audience: 'other' }),
+      jwt.sign({ ...claims, sid: 'not-a-uuid' }, secret, options),
+      jwt.sign({ ...claims, token_use: 'refresh' }, secret, options),
+      jwt.sign(claims, secret, { algorithm: 'HS256', issuer: 'mtms', audience: 'mtms-api' }),
+    ];
+    const f = fixture();
+    for (const token of tokens) {
+      await request(f.app).get('/api/v1/users/me').auth(token, { type: 'bearer' }).expect(401);
+      expect(f.logs.output()).not.toContain(token);
+    }
+    expect(findUserById).not.toHaveBeenCalled();
+  });
 });
 afterAll(async () => db.destroy());
 

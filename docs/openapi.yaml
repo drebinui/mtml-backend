@@ -14,7 +14,7 @@ paths:
         Returns a 15-minute access JWT in JSON and a seven-day opaque refresh token in
         an HttpOnly, SameSite=Strict cookie scoped to /api/v1/auth. Secure is enabled in
         DEV/PROD. Supports same-origin browsers; CORS is not enabled. Limited to ten
-        attempts per IP per minute per process. Refresh and logout are not yet implemented.
+        attempts per IP per minute per process.
       requestBody:
         required: true
         content:
@@ -28,36 +28,7 @@ paths:
                 password: { type: string, format: password, minLength: 1, maxLength: 128 }
       responses:
         '200':
-          description: Authenticated; responses must not be cached.
-          headers:
-            Set-Cookie:
-              schema: { type: string }
-              description: refresh_token cookie; raw refresh values are never returned in JSON.
-            Cache-Control:
-              schema: { type: string, const: no-store }
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data]
-                properties:
-                  data:
-                    type: object
-                    required: [accessToken, tokenType, expiresIn, user]
-                    properties:
-                      accessToken: { type: string }
-                      tokenType: { type: string, const: Bearer }
-                      expiresIn: { type: integer, const: 900 }
-                      user:
-                        type: object
-                        required: [id, organizationId, email, firstName, lastName, role]
-                        properties:
-                          id: { type: string, format: uuid }
-                          organizationId: { type: string, format: uuid }
-                          email: { type: string, format: email }
-                          firstName: { type: string }
-                          lastName: { type: string }
-                          role: { type: string, enum: [admin, dispatcher, customer] }
+          $ref: '#/components/responses/SessionResponse'
         '400':
           description: Invalid JSON or request validation failure.
           content:
@@ -97,8 +68,142 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /auth/refresh:
+    post:
+      operationId: refresh
+      summary: Rotate the current session tokens
+      description: >-
+        Atomically replaces the refresh token and issues a new access JWT. Reusing an
+        old token revokes the entire family, including its access tokens. Clients must
+        serialize refresh requests. Returns the same JSON and cookie shape as login.
+      security: [{ refreshCookie: [] }]
+      requestBody:
+        $ref: '#/components/requestBodies/EmptyJson'
+      responses:
+        '200':
+          $ref: '#/components/responses/SessionResponse'
+        '401':
+          description: Missing, malformed, unknown, expired or revoked refresh token; clears the cookie.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          $ref: '#/paths/~1auth~1login/post/responses/403'
+        '415':
+          $ref: '#/paths/~1auth~1login/post/responses/415'
+        '500':
+          description: Rotation failed; all database changes were rolled back.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke the current session and clear its cookie
+      description: >-
+        Revokes the entire refresh family and immediately invalidates its access JWTs.
+        Other sessions remain active. Older rotated cookies are accepted. Unknown or
+        already logged-out well-formed refresh tokens also return 204.
+      security: [{ refreshCookie: [] }]
+      requestBody:
+        $ref: '#/components/requestBodies/EmptyJson'
+      responses:
+        '204':
+          description: Session revoked; refresh_token cookie cleared using its original path and flags.
+        '401':
+          description: Missing, malformed or duplicate refresh cookie.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          $ref: '#/paths/~1auth~1login/post/responses/403'
+        '415':
+          $ref: '#/paths/~1auth~1login/post/responses/415'
+        '500':
+          $ref: '#/paths/~1auth~1login/post/responses/500'
+  /users/me:
+    get:
+      operationId: getCurrentUser
+      summary: Get the current authenticated user
+      description: >-
+        Validates the access JWT and its active session in PostgreSQL. Returns current
+        user details and role; password hashes and refresh tokens are never returned.
+        Response is not cacheable.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Current user.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [user]
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/User'
+        '401':
+          description: Invalid JWT, deleted user, tenant mismatch or inactive session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500':
+          $ref: '#/paths/~1auth~1login/post/responses/500'
 components:
+  responses:
+    SessionResponse:
+      description: Authenticated; responses must not be cached.
+      headers:
+        Set-Cookie:
+          schema: { type: string }
+          description: refresh_token cookie; raw refresh values are never returned in JSON.
+        Cache-Control:
+          schema: { type: string, const: no-store }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [accessToken, tokenType, expiresIn, user]
+                properties:
+                  accessToken: { type: string }
+                  tokenType: { type: string, const: Bearer }
+                  expiresIn: { type: integer, const: 900 }
+                  user:
+                    $ref: '#/components/schemas/User'
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+  requestBodies:
+    EmptyJson:
+      required: true
+      content:
+        application/json:
+          schema: { type: object }
+          example: {}
   schemas:
+    User:
+      type: object
+      required: [id, organizationId, email, firstName, lastName, role]
+      properties:
+        id: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        firstName: { type: string }
+        lastName: { type: string }
+        role: { type: string, enum: [admin, dispatcher, customer] }
     ErrorResponse:
       type: object
       required: [error]

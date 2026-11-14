@@ -37,6 +37,8 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
   local-only command guards and secret-safe CLI errors (see `AUTH.md`).
 - Login: JWT signatures and expiration, browser cookies, input validation, generic authentication
   errors, rate limits, session persistence failure and secret-safe logging.
+- Sessions: atomic refresh rotation, committed family revocation after reuse, concurrent
+  refresh/logout, rollback on insert failure, expiration, JWT middleware and `/users/me`.
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.

@@ -3,10 +3,11 @@
 Password hashing, local administrator bootstrap and `POST /api/v1/auth/login` are implemented.
 The first client is a browser: access tokens are returned in JSON, and opaque refresh tokens
 are sent through an HttpOnly cookie. Only their SHA-256 hashes are stored in PostgreSQL.
-Public registration, refresh rotation, logout and `/users/me` are not implemented yet.
+Refresh rotation, logout and `/users/me` are implemented. Public registration is not available.
 
 Login code is organized in three files: `auth.routes.ts` handles HTTP and input validation,
-`auth.service.ts` checks credentials and issues tokens, and `auth.repository.ts` queries PostgreSQL.
+`auth.service.ts` manages sessions, and `auth.repository.ts` queries PostgreSQL.
+`middleware/authenticate.ts` authenticates Bearer requests.
 
 ## Login
 
@@ -46,13 +47,13 @@ JWTs use HS256, issuer `mtms`, audience `mtms-api`, and a 15-minute expiration. 
 `sub` (user ID), `organizationId`, `role`, `sid` (refresh family), `token_use=access` and a unique `jti`.
 JWTs are signed using [jsonwebtoken](https://github.com/auth0/node-jsonwebtoken).
 The browser should keep the access token in memory and send it as `Authorization: Bearer <token>`
-when protected endpoints become available.
+for protected endpoints such as `/users/me`.
 
 The `refresh_token` cookie contains 32 random bytes encoded as base64url. It uses `HttpOnly`,
 `SameSite=Strict`, `Path=/api/v1/auth` and a seven-day lifetime. `Secure` is enabled for DEV/PROD;
 LOCAL permits HTTP. No Domain is set. Refresh values are absent from JSON responses and logs.
 Every login creates an independent family; existing sessions are not revoked by a new login.
-Until the refresh endpoint is implemented, the cookie cannot renew access tokens.
+Each successful refresh renews the cookie lifetime to seven days.
 
 Email is trimmed and lowercased for a case-insensitive lookup; passwords are preserved exactly.
 Login accepts non-empty passwords up to 128 characters; new passwords follow the bootstrap
@@ -69,6 +70,35 @@ This step supports same-origin browser access, such as a frontend proxying `/api
 Form submissions and requests marked `Sec-Fetch-Site: cross-site` are rejected. CORS is not
 enabled. A separately hosted browser client will need an explicit origin and CSRF policy.
 The endpoint contract is documented in `openapi.yaml`.
+
+## Refresh, logout and current user
+
+| Method | Endpoint | Input | Result |
+| --- | --- | --- | --- |
+| POST | `/api/v1/auth/refresh` | Refresh cookie, JSON `{}` | New access JWT and refresh cookie; same response shape as login |
+| POST | `/api/v1/auth/logout` | Refresh cookie, JSON `{}` | 204; revoke this family and clear its cookie |
+| GET | `/api/v1/users/me` | `Authorization: Bearer <access JWT>` | `{ "data": { "user": { ... } } }` |
+
+Refresh and logout require `Content-Type: application/json` and reject cross-site browser requests.
+Cookies must contain exactly one well-formed `refresh_token`; missing, malformed or duplicate
+cookies return 401. A refresh token in JSON is not accepted.
+
+Refresh revokes the old token and inserts its replacement in one transaction. Reusing a revoked
+token revokes the entire family, commits that change, then returns 401 and clears the cookie.
+Expired and unknown tokens return 401. Database failures roll back rotation and return 500.
+Family-level PostgreSQL transaction advisory locks serialize refresh and logout, including
+requests using older tokens. The existing schema needs no migration.
+
+Clients must serialize refresh requests: two simultaneous uses of the same token trigger reuse
+detection, leaving the family revoked. Keep rotated token records for reuse detection; do not
+delete them while the family remains active. Logout accepts an older token from the same family;
+an unknown or already logged-out well-formed token also returns 204. Other sessions stay active.
+
+Authentication validates the JWT signature, HS256 algorithm, issuer, audience, expiration and
+required claims. It then reads the current user and checks for an active, unexpired token in
+the claimed family. Logout and reuse revocation therefore invalidate access tokens immediately.
+Current organization and role come from PostgreSQL; a mismatched organization is rejected.
+All session endpoints return `Cache-Control: no-store`.
 
 ## Password storage
 
@@ -134,3 +164,5 @@ concurrent attempts and invalid input. The application's local database is not u
 Login HTTP tests verify JWT claims and expiration, cookie flags, validation, authentication
 failures, session persistence failure, rate limits and secret-safe logging. A PostgreSQL login
 test verifies bootstrap-to-login behavior, case-insensitive lookup and stored refresh hashes.
+Session tests also cover rotation, replay revocation, concurrent refresh/logout, rollback on
+insert failure, session expiration, user deletion, tenant boundaries and JWT validation.

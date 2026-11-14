@@ -19,7 +19,7 @@ export function createApp(
   app.use(express.json());
 
   app.use(diagnosticsRoutes(checkReadiness));
-  if (auth) app.use('/api/v1/auth', authRoutes(auth.service, auth.secureCookie));
+  if (auth) app.use('/api/v1', authRoutes(auth.service, auth.secureCookie));
 
   app.use(notFound);
   app.use(errorHandler);

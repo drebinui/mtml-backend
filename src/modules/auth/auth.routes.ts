@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { AppError } from '../../errors/app-error';
+import { authenticate } from '../../middleware/authenticate';
 import { type AuthService, accessTokenLifetimeSeconds, refreshTokenLifetimeMs } from './auth.service';
 
 const loginSchema = z.object({
@@ -11,32 +12,60 @@ const loginSchema = z.object({
 
 export function authRoutes(service: AuthService, secureCookie: boolean) {
   const router = Router();
+  const cookieOptions = {
+    httpOnly: true, secure: secureCookie, sameSite: 'strict' as const, path: '/api/v1/auth',
+  };
   const loginLimiter = rateLimit({
     windowMs: 60_000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false,
     handler: (_req, _res, next) => next(new AppError('TOO_MANY_REQUESTS')),
   });
 
-  async function login(req: Request, res: Response): Promise<void> {
-    // Reject browser form submissions and cross-site requests before checking credentials.
-    if (!req.is('application/json')) throw new AppError('UNSUPPORTED_MEDIA_TYPE');
-    if (req.get('Sec-Fetch-Site') === 'cross-site') throw new AppError('FORBIDDEN');
-
-    const { email, password } = loginSchema.parse(req.body);
-    const { accessToken, refreshToken, user } = await service.login(email, password);
-
-    res.cookie('refresh_token', refreshToken, {
-      httpOnly: true,
-      secure: secureCookie,
-      sameSite: 'strict',
-      path: '/api/v1/auth',
-      maxAge: refreshTokenLifetimeMs,
-    });
+  function sendTokens(res: Response, result: Awaited<ReturnType<AuthService['login']>>) {
+    const { accessToken, refreshToken, user } = result;
+    res.cookie('refresh_token', refreshToken, { ...cookieOptions, maxAge: refreshTokenLifetimeMs });
     res.json({ data: { accessToken, tokenType: 'Bearer', expiresIn: accessTokenLifetimeSeconds, user } });
   }
 
-  router.post('/login', (_req, res, next) => {
+  router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
-  }, loginLimiter, login);
+  });
+  router.use(['/auth/login', '/auth/refresh', '/auth/logout'], (req, _res, next) => {
+    if (req.method === 'POST') {
+      if (!req.is('application/json')) throw new AppError('UNSUPPORTED_MEDIA_TYPE');
+      if (req.get('Sec-Fetch-Site') === 'cross-site') throw new AppError('FORBIDDEN');
+    }
+    next();
+  });
+  router.post('/auth/login', loginLimiter, async (req, res) => {
+    const { email, password } = loginSchema.parse(req.body);
+    sendTokens(res, await service.login(email, password));
+  });
+  router.post('/auth/refresh', async (req, res) => {
+    try {
+      sendTokens(res, await service.refresh(readRefreshCookie(req)));
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'UNAUTHENTICATED') {
+        res.clearCookie('refresh_token', cookieOptions);
+      }
+      throw error;
+    }
+  });
+  router.post('/auth/logout', async (req, res) => {
+    await service.logout(readRefreshCookie(req));
+    res.clearCookie('refresh_token', cookieOptions).sendStatus(204);
+  });
+  router.get('/users/me', authenticate(service), (_req, res) => {
+    res.json({ data: { user: res.locals.user } });
+  });
   return router;
+}
+
+function readRefreshCookie(req: Request): string {
+  const cookies = (req.get('Cookie') ?? '').split(';')
+    .map((cookie) => cookie.trim()).filter((cookie) => cookie.startsWith('refresh_token='));
+  if (cookies.length !== 1) throw new AppError('UNAUTHENTICATED');
+  const token = cookies[0]!.slice('refresh_token='.length);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new AppError('UNAUTHENTICATED');
+  return token;
 }

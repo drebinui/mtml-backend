@@ -1,13 +1,30 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type { Knex } from 'knex';
+import { z } from 'zod';
 import { AppError } from '../../errors/app-error';
-import { findUserByEmail, saveRefreshToken } from './auth.repository';
+import {
+  type AuthUser, findUserByEmail, findUserById, hasActiveSession,
+  lockRefreshToken, revokeFamily, revokeToken, saveRefreshToken,
+} from './auth.repository';
 import { verifyPassword } from './password';
 
 export const accessTokenLifetimeSeconds = 15 * 60;
 export const refreshTokenLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 const dummyHash = `scrypt$131072$8$1$${'0'.repeat(32)}$${'0'.repeat(128)}`;
+const accessClaims = z.object({
+  sub: z.uuid(), sid: z.uuid(), organizationId: z.uuid(),
+  role: z.enum(['admin', 'dispatcher', 'customer']), token_use: z.literal('access'),
+  exp: z.number(), iat: z.number(), jti: z.uuid(),
+});
+const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+function publicUser(user: AuthUser) {
+  return {
+    id: user.id, organizationId: user.organization_id, email: user.email,
+    firstName: user.first_name, lastName: user.last_name, role: user.role,
+  };
+}
 
 export class AuthService {
   private readonly secret: string;
@@ -25,7 +42,52 @@ export class AuthService {
     const valid = await verifyPassword(password, user?.password_hash ?? dummyHash);
     if (!user || !valid) throw new AppError('UNAUTHENTICATED');
 
-    const familyId = randomUUID();
+    return this.issueTokens(this.db, user, randomUUID());
+  }
+
+  async refresh(refreshToken: string) {
+    const result = await this.db.transaction(async (trx) => {
+      const token = await lockRefreshToken(trx, tokenHash(refreshToken));
+      if (!token) return null;
+      if (token.revoked_at) {
+        await revokeFamily(trx, token.family_id);
+        return null; // Commit reuse revocation before returning 401.
+      }
+      if (token.expires_at.getTime() <= Date.now()) return null;
+      const user = await findUserById(trx, token.user_id);
+      if (!user) return null;
+      await revokeToken(trx, token.id);
+      return this.issueTokens(trx, user, token.family_id);
+    });
+    if (!result) throw new AppError('UNAUTHENTICATED');
+    return result;
+  }
+
+  async logout(refreshToken: string): Promise<void> {
+    await this.db.transaction(async (trx) => {
+      const token = await lockRefreshToken(trx, tokenHash(refreshToken));
+      if (token) await revokeFamily(trx, token.family_id);
+    });
+  }
+
+  async authenticate(accessToken: string) {
+    let claims;
+    try {
+      claims = accessClaims.parse(jwt.verify(accessToken, this.secret, {
+        algorithms: ['HS256'], issuer: 'mtms', audience: 'mtms-api',
+      }));
+    } catch {
+      throw new AppError('UNAUTHENTICATED');
+    }
+    const user = await findUserById(this.db, claims.sub);
+    if (!user || user.organization_id !== claims.organizationId
+      || !await hasActiveSession(this.db, user.id, claims.sid)) {
+      throw new AppError('UNAUTHENTICATED');
+    }
+    return publicUser(user);
+  }
+
+  private async issueTokens(db: Knex, user: AuthUser, familyId: string) {
     const accessToken = jwt.sign({
       organizationId: user.organization_id, role: user.role, sid: familyId, token_use: 'access',
     }, this.secret, {
@@ -33,23 +95,16 @@ export class AuthService {
       expiresIn: accessTokenLifetimeSeconds, jwtid: randomUUID(),
     });
     const refreshToken = randomBytes(32).toString('base64url');
-    await saveRefreshToken(this.db, {
+    await saveRefreshToken(db, {
       user_id: user.id, family_id: familyId,
-      token_hash: createHash('sha256').update(refreshToken).digest('hex'),
+      token_hash: tokenHash(refreshToken),
       expires_at: new Date(Date.now() + refreshTokenLifetimeMs),
     });
 
     return {
       accessToken,
       refreshToken,
-      user: {
-        id: user.id,
-        organizationId: user.organization_id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        role: user.role,
-      },
+      user: publicUser(user),
     };
   }
 }
