@@ -11,6 +11,7 @@ export function createDatabaseConfig(env: Env): Knex.Config {
       statement_timeout: env.DB_STATEMENT_TIMEOUT_MS,
       idle_in_transaction_session_timeout: env.DB_IDLE_TRANSACTION_TIMEOUT_MS,
       application_name: `mtms-${env.APP_ENV}`,
+      options: '-c timezone=UTC',
     },
     acquireConnectionTimeout: env.DB_ACQUIRE_TIMEOUT_MS,
     pool: {

@@ -122,35 +122,44 @@ Initial fields:
 ### Carrier
 
 Represents a company performing transportation.
+Carriers may be shared (`organization_id` is null) or owned by an organization.
+Each carrier initially supports one transport mode: `ROAD` or `AIR`.
 
 Initial fields:
 
 - `id`
 - `name`
 - `transport_mode`
+- `organization_id` (nullable)
 - `created_at`
 - `updated_at`
 
 ### Location
 
 Represents a warehouse, city, airport, or another logistics point.
+Locations may be shared (`organization_id` is null) or owned by an organization.
 
 Initial fields:
 
 - `id`
 - `name`
 - `type`
+- `organization_id` (nullable)
 - `country_code`
-- `city`
+- `city` (nullable)
 - `latitude`
 - `longitude`
 - `iata_code` (nullable)
 - `created_at`
 - `updated_at`
 
+IATA codes are optional and allowed only for airports. Non-null codes are unique among shared locations
+and separately within each organization's locations. See `docs/DATABASE.md` for implemented types and constraints.
+
 ### Shipment
 
 Represents the overall freight movement.
+Reference numbers are unique within an organization. New shipments default to `DRAFT`.
 
 Initial fields:
 
@@ -168,6 +177,8 @@ Initial fields:
 ### ShipmentLeg
 
 Represents one transportation segment.
+Sequences are positive and unique within a shipment. New legs default to `PENDING`.
+Carriers and planned/actual dates may be unknown initially. Arrival cannot precede the corresponding departure.
 
 Initial fields:
 
@@ -175,20 +186,23 @@ Initial fields:
 - `shipment_id`
 - `sequence`
 - `transport_mode`
-- `carrier_id`
+- `carrier_id` (nullable)
 - `origin_location_id`
 - `destination_location_id`
 - `status`
-- `planned_departure_at`
-- `planned_arrival_at`
-- `actual_departure_at`
-- `actual_arrival_at`
+- `planned_departure_at` (nullable)
+- `planned_arrival_at` (nullable)
+- `actual_departure_at` (nullable)
+- `actual_arrival_at` (nullable)
 - `created_at`
 - `updated_at`
 
 ### ShipmentEvent
 
 Represents a shipment lifecycle event.
+An event may reference only a leg of its own shipment. Metadata is a JSON object, defaulting to `{}`.
+Initial types are `SHIPMENT_CREATED`, `SHIPMENT_STATUS_CHANGED`, `LEG_CREATED`, `LEG_STATUS_CHANGED`
+and `CARRIER_ASSIGNED`. Events have no `updated_at`; the application should preserve existing history.
 
 Initial fields:
 
@@ -204,6 +218,8 @@ Initial fields:
 ### TrackingPosition
 
 Represents a geographic position reported for a shipment or leg.
+Coordinates use WGS 84. `recorded_at` is the measurement time, while `created_at` is the ingestion time.
+A referenced leg must belong to the same shipment.
 
 Initial fields:
 
@@ -218,6 +234,8 @@ Initial fields:
 ### Notification
 
 Represents a user-facing notification.
+Payloads are JSON objects. Null `read_at` means unread. Deleting a user cascades to their notifications.
+Initial types are `SHIPMENT_STATUS_CHANGED`, `LEG_STATUS_CHANGED`, `CARRIER_ASSIGNED` and `SYSTEM_MESSAGE`.
 
 Initial fields:
 
@@ -232,12 +250,15 @@ Initial fields:
 ### RefreshToken
 
 Stores refresh-token session information.
+Only unique lowercase SHA-256 hex hashes are stored. `family_id` groups tokens of one session across rotations.
+Deleting a user cascades to their refresh tokens. Rotation and reuse detection belong to the authentication service.
 
 Initial fields:
 
 - `id`
 - `user_id`
 - `token_hash`
+- `family_id`
 - `expires_at`
 - `revoked_at` (nullable)
 - `created_at`
