@@ -764,6 +764,7 @@ The repository includes the following implemented components:
 | Verification | Vitest/Supertest unit and integration suites, optional real PostgreSQL tests, separate Docker smoke tests, typecheck and Oxlint |
 | Caching | Redis cache-aside for carrier/location lists, configurable TTL, scoped invalidation, validation and failure fallback |
 | CI | GitHub Actions checks, application/Docker builds and GHCR publication on push to `main` |
+| DEV backups | Manual SSH exports to encrypted Mac disk images, failure-path tests and an isolated restore runbook; remote setup/verification pending |
 | Contracts | OpenAPI for implemented HTTP endpoints and focused documentation under `docs/` |
 
 User creation/listing and public signup for a new company's `admin` are implemented. General
@@ -772,7 +773,9 @@ an existing company. Initial administrator bootstrap is LOCAL-only and can expli
 `super_admin` in an empty database. Existing company administrators are never promoted automatically.
 Caching for shipments/external providers, external provider clients, tracking APIs, notification
 APIs and automated remote deployment remain unimplemented. Initial DEV configuration and a
-manual deployment runbook target Hetzner; an actual remote deployment has not been verified.
+manual deployment runbook target Hetzner. The operator reports successful GHCR publication,
+DEV startup and API access through an SSH tunnel. HTTPS and remote backup/restore
+verification remain pending.
 There is no distributed Socket.IO adapter or durable real-time event delivery.
 
 Implementation presence does not establish the health of a deployed environment. Use the

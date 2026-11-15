@@ -1,0 +1,111 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const directories: string[] = [];
+const id = '11111111-2222-3333-4444-555555555555';
+afterEach(() => {
+  for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'mtms-backup-test-'));
+  directories.push(root);
+  for (const name of ['bin', 'deploy', 'exports', 'temporary']) mkdirSync(join(root, name));
+  writeFileSync(join(root, 'deploy/.env.dev'), 'JWT_ACCESS_SECRET=test-secret-never-log\n');
+  writeFileSync(join(root, 'deploy/compose.dev.yaml'), 'services: {}\n');
+  writeFileSync(join(root, 'key'), 'mock-ssh-key');
+  const mock = `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const name = path.basename(process.argv[1]);
+let operation = name;
+if (name === 'docker') operation = args.includes('pg_dump') ? 'dump' : 'validate';
+if (name === 'hdiutil') operation = args[0];
+fs.appendFileSync(process.env.MOCK_LOG, operation + '\\n');
+if (operation === process.env.MOCK_FAILURE) process.exit(1);
+if (operation === 'dump') process.stdout.write('mock PostgreSQL archive');
+if (name === 'uname') console.log('Darwin');
+if (name === 'uuidgen') console.log('${id}');
+if (name === 'scp') {
+  const archive = fs.readFileSync(process.env.MOCK_ARCHIVE);
+  if (process.env.MOCK_FAILURE === 'checksum') {
+    const offset = archive.indexOf('mock PostgreSQL archive');
+    archive[offset] = archive[offset] ^ 1;
+  }
+  fs.writeFileSync(args.at(-1), archive);
+}
+if (operation === 'create') {
+  if (!args.includes('AES-256')) process.exit(1);
+  fs.writeFileSync(args.at(-1), 'mock encrypted disk image');
+}
+if (name === 'sha256sum') {
+  for (const file of args) {
+    console.log(require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex') + '  ' + file);
+  }
+}
+`;
+  for (const name of ['docker', 'chown', 'sha256sum', 'uname', 'uuidgen', 'ssh', 'scp', 'hdiutil']) {
+    writeFileSync(join(root, 'bin', name), mock, { mode: 0o700 });
+  }
+  const env = {
+    ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`,
+    SUDO_UID: '1000', SUDO_GID: '1000', MOCK_LOG: join(root, 'commands'),
+    MTMS_DEPLOY_DIR: join(root, 'deploy'), MTMS_EXPORT_ROOT: join(root, 'exports'),
+    MTMS_SSH_KEY: join(root, 'key'), MTMS_BACKUP_DIR: join(root, 'backups'),
+    TMPDIR: join(root, 'temporary'),
+    MOCK_ARCHIVE: join(root, 'exports', `mtms-dev-export-${id}`, 'backup.tar'),
+  };
+  const run = (script: string, args: string[], failure = '') => spawnSync('bash', [resolve(script), ...args], {
+    env: { ...env, MOCK_FAILURE: failure }, encoding: 'utf8', timeout: 10000,
+  });
+  return { root, env, run };
+}
+
+describe('DEV backups to Mac', () => {
+  it('exports verified database/configuration with checksums and removes server staging', () => {
+    const { run, env } = fixture();
+    const result = run('ops/backup/mtms-dev-export.sh', [id]);
+    expect(result.status).toBe(0);
+    expect(existsSync(env.MOCK_ARCHIVE)).toBe(true);
+    expect(existsSync(join(env.MOCK_ARCHIVE, '../payload'))).toBe(false);
+    expect(result.stdout + result.stderr).not.toContain('test-secret-never-log');
+  });
+
+  it.each(['dump', 'validate'])('cleans up failed server exports after %s fails', (failure) => {
+    const { run, env } = fixture();
+    expect(run('ops/backup/mtms-dev-export.sh', [id], failure).status).not.toBe(0);
+    expect(readdirSync(env.MTMS_EXPORT_ROOT)).toEqual([]);
+  });
+
+  it('rejects unsafe identifiers before creating an export', () => {
+    const { run, env } = fixture();
+    expect(run('ops/backup/mtms-dev-export.sh', ['../bad']).status).toBe(2);
+    expect(readdirSync(env.MTMS_EXPORT_ROOT)).toEqual([]);
+  });
+
+  it('keeps only the completed encrypted image locally and removes temporary plaintext', () => {
+    const { run, env } = fixture();
+    expect(run('ops/backup/mtms-dev-export.sh', [id]).status).toBe(0);
+    const result = run('ops/backup/backup-to-mac.sh', []);
+    expect(result.status).toBe(0);
+    expect(readdirSync(env.MTMS_BACKUP_DIR)).toHaveLength(1);
+    expect(readdirSync(env.MTMS_BACKUP_DIR)[0]).toMatch(/\.dmg$/);
+    expect(readdirSync(env.TMPDIR)).toEqual([]);
+    expect(result.stdout + result.stderr).not.toContain('test-secret-never-log');
+  }, 20000);
+
+  it.each(['scp', 'checksum', 'create', 'verify'])('does not report a backup when %s fails', (failure) => {
+    const { run, env } = fixture();
+    expect(run('ops/backup/mtms-dev-export.sh', [id]).status).toBe(0);
+    const result = run('ops/backup/backup-to-mac.sh', [], failure);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain('Encrypted DEV backup saved');
+    expect(readdirSync(env.TMPDIR)).toEqual([]);
+    if (existsSync(env.MTMS_BACKUP_DIR)) expect(readdirSync(env.MTMS_BACKUP_DIR)).toEqual([]);
+    expect(readFileSync(env.MOCK_LOG, 'utf8')).toContain('ssh');
+  }, 20000);
+});

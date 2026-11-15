@@ -8,6 +8,7 @@ COPY tsconfig.json tsconfig.test.json vitest.config.mts ./
 COPY .env.example ./
 COPY src ./src
 COPY tests ./tests
+COPY ops/backup/ ./ops/backup/
 RUN npm run typecheck && npm test && npm run build \
     && mkdir -p dist/database/migrations
 

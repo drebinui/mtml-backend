@@ -169,7 +169,8 @@ migration rollback, or other destructive commands on this shared environment.
 
 Before valuable data or schema updates, configure encrypted off-server PostgreSQL backups
 and test restoration to a separate database. Volumes and Redis AOF are not database backups.
-Backup scheduling/storage are not included in this initial configuration.
+See [`BACKUPS.md`](BACKUPS.md) for manual encrypted backups to the Mac and an isolated
+restore rehearsal. Actual remote backup and restore verification remain operator steps.
 
 For a subsequent release, save the previous image digest securely, take and verify a backup,
 edit `BACKEND_IMAGE`, then run `dc pull backend`. Review migration compatibility. For this
