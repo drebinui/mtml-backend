@@ -20,10 +20,6 @@ export interface ShipmentLeg {
   updated_at: Date;
 }
 
-export async function lockShipment(trx: Knex.Transaction, organizationId: string, id: string) {
-  return trx('shipments').where({ organization_id: organizationId, id }).forShare().first('id', 'status');
-}
-
 export async function lockCarrier(trx: Knex.Transaction, organizationId: string, id: string) {
   return trx<Carrier>('carriers').where({ id })
     .where((query) => query.whereNull('organization_id').orWhere('organization_id', organizationId))

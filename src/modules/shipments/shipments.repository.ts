@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import type { eventType, ListEvents, ListShipments, shipmentStatus } from './shipments.schema';
 import type { z } from 'zod';
+import type { RouteLeg } from './route-validation';
 
 export interface Shipment {
   id: string;
@@ -79,6 +80,13 @@ export async function updateShipment(db: Knex, id: string, data: Pick<Shipment,
 
 export async function legStatuses(db: Knex, shipmentId: string) {
   return db('shipment_legs').where({ shipment_id: shipmentId }).select<{ status: string }[]>('status');
+}
+
+export async function routeLegs(db: Knex, shipmentId: string): Promise<RouteLeg[]> {
+  return db('shipment_legs').where({ shipment_id: shipmentId }).whereNot('status', 'CANCELLED')
+    .orderBy('sequence').select<RouteLeg[]>(
+      'origin_location_id', 'destination_location_id', 'planned_departure_at', 'planned_arrival_at',
+    );
 }
 
 export async function listShipments(db: Knex, organizationId: string, filter: ListShipments) {

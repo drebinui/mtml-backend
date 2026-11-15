@@ -29,7 +29,7 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
   let db: Knex;
   let app: ReturnType<typeof createApp>;
   let admin: Actor, dispatcher: Actor, customer: Actor, otherAdmin: Actor;
-  let origin: string, destination: string, foreignLocation: string;
+  let origin: string, destination: string, foreignLocation: string, midpoint: string;
   let roadCarrier: string, airCarrier: string, foreignCarrier: string;
   let shipmentId: string, foreignShipmentId: string;
   const schema = `legs_test_${randomUUID().replaceAll('-', '')}`;
@@ -56,6 +56,9 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
     });
   }
 
+  const plan = () => request(app).patch(`/api/v1/shipments/${shipmentId}`)
+    .auth(admin.token, { type: 'bearer' }).send({ status: 'PLANNED' });
+
   beforeAll(async () => {
     const url = new URL(databaseUrl!);
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
@@ -76,10 +79,10 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
     dispatcher = await actor(owners[0].id, 'dispatcher');
     customer = await actor(owners[0].id, 'customer');
     otherAdmin = await actor(owners[1].id, 'admin');
-    const points = await db('locations').insert([null, admin.organizationId, otherAdmin.organizationId]
+    const points = await db('locations').insert([null, admin.organizationId, otherAdmin.organizationId, admin.organizationId]
       .map((organization_id, i) => ({ organization_id, name: `Point ${i}`, type: 'WAREHOUSE',
         country_code: 'MD', latitude: 47, longitude: 29 }))).returning('id');
-    [origin, destination, foreignLocation] = points.map((point) => point.id);
+    [origin, destination, foreignLocation, midpoint] = points.map((point) => point.id);
     const providers = await db('carriers').insert([
       { name: 'Own road', transport_mode: 'ROAD', organization_id: admin.organizationId },
       { name: 'Shared air', transport_mode: 'AIR', organization_id: null },
@@ -159,9 +162,10 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
     const [other] = await db('shipments').insert({ organization_id: admin.organizationId,
       created_by: admin.id, reference_number: 'OTHER', origin_location_id: origin, destination_location_id: destination,
     }).returning('id');
+    await create().expect(201);
     await update(shipmentId, admin.token, { referenceNumber: 'OTHER', status: 'PLANNED' }).expect(409);
     expect(await db('shipments').where({ id: shipmentId }).first()).toMatchObject({ reference_number: 'SHP-001', status: 'DRAFT' });
-    expect(await db('shipment_events')).toHaveLength(0);
+    expect(await db('shipment_events').where({ event_type: 'SHIPMENT_STATUS_CHANGED' })).toHaveLength(0);
     expect(other.id).not.toBe(shipmentId);
   });
 
@@ -273,6 +277,7 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
     ['COMPLETED', 'IN_PROGRESS', 422], ['COMPLETED', 'CANCELLED', 422], ['CANCELLED', 'DRAFT', 422],
     ['PLANNED', 'PLANNED', 200],
   ])('shipment transition %s -> %s returns %s', async (from, to, status) => {
+    await create().expect(201);
     await db('shipments').where({ id: shipmentId }).update({ status: from });
     await request(app).patch(`/api/v1/shipments/${shipmentId}`).auth(admin.token, { type: 'bearer' })
       .send({ status: to }).expect(status);
@@ -376,6 +381,125 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
     if (parent.status === 'COMPLETED') {
       expect(await db('shipment_legs').where({ shipment_id: shipmentId }).whereNot('status', 'COMPLETED')).toHaveLength(0);
     }
+  });
+
+  describe('route planning', () => {
+    it('requires at least one non-cancelled leg', async () => {
+      await plan().expect(422);
+      const created = await create().expect(201);
+      await request(app).post(`/api/v1/legs/${created.body.data.leg.id}/events`)
+        .auth(admin.token, { type: 'bearer' }).send({ eventType: 'LEG_STATUS_CHANGED', metadata: { status: 'CANCELLED' } })
+        .expect(201);
+      await plan().expect(422);
+      expect((await db('shipments').where({ id: shipmentId }).first()).status).toBe('DRAFT');
+      expect(await db('shipment_events').where({ event_type: 'SHIPMENT_STATUS_CHANGED' })).toHaveLength(0);
+    });
+
+    it('allows an incomplete draft to be repaired before planning', async () => {
+      const created = await create({ originLocationId: midpoint }).expect(201);
+      await plan().expect(422);
+      await request(app).patch(`/api/v1/legs/${created.body.data.leg.id}`)
+        .auth(admin.token, { type: 'bearer' }).send({ originLocationId: origin }).expect(200);
+      await plan().expect(200);
+    });
+
+    it('checks the final destination and connections in numeric sequence order', async () => {
+      await create({ sequence: 10, destinationLocationId: midpoint }).expect(201);
+      await plan().expect(422);
+      const last = await create({ sequence: 20 }).expect(201);
+      await plan().expect(422); // A -> M, A -> B is disconnected.
+      await request(app).patch(`/api/v1/legs/${last.body.data.leg.id}`)
+        .auth(admin.token, { type: 'bearer' }).send({ originLocationId: midpoint }).expect(200);
+      await plan().expect(200); // Sequence gaps are allowed.
+    });
+
+    it('excludes cancelled legs from route connectivity', async () => {
+      await create().expect(201);
+      const cancelled = await create({ sequence: 2, originLocationId: midpoint, destinationLocationId: origin }).expect(201);
+      await request(app).post(`/api/v1/legs/${cancelled.body.data.leg.id}/events`)
+        .auth(admin.token, { type: 'bearer' }).send({ eventType: 'LEG_STATUS_CHANGED', metadata: { status: 'CANCELLED' } })
+        .expect(201);
+      await plan().expect(200);
+    });
+
+    it('checks adjacent planned times using UTC instants and accepts equal boundaries', async () => {
+      await create({ destinationLocationId: midpoint, plannedDepartureAt: '2026-12-01T08:00:00Z',
+        plannedArrivalAt: '2026-12-01T12:00:00Z' }).expect(201);
+      const last = await create({ sequence: 2, originLocationId: midpoint,
+        plannedDepartureAt: '2026-12-01T13:00:00+02:00', plannedArrivalAt: '2026-12-01T16:00:00Z' }).expect(201);
+      await plan().expect(422);
+      await request(app).patch(`/api/v1/legs/${last.body.data.leg.id}`)
+        .auth(admin.token, { type: 'bearer' }).send({ plannedDepartureAt: '2026-12-01T14:00:00+02:00' }).expect(200);
+      await plan().expect(200);
+    });
+
+    it('preserves a planned route across leg edits, cancellation commands and insertion', async () => {
+      const first = await create({ destinationLocationId: midpoint, plannedArrivalAt: '2026-12-01T12:00:00Z' }).expect(201);
+      const last = await create({ sequence: 3, originLocationId: midpoint }).expect(201);
+      await plan().expect(200); // Unknown planned dates remain allowed.
+      const url = `/api/v1/legs/${last.body.data.leg.id}`;
+      for (const body of [{ originLocationId: origin },
+        { plannedDepartureAt: '2026-12-01T11:00:00Z' }]) {
+        await request(app).patch(url).auth(admin.token, { type: 'bearer' }).send(body).expect(422);
+      }
+      await request(app).patch(`/api/v1/legs/${first.body.data.leg.id}`)
+        .auth(admin.token, { type: 'bearer' }).send({ sequence: 4 }).expect(422);
+      await request(app).post(`${url}/events`).auth(admin.token, { type: 'bearer' })
+        .send({ eventType: 'LEG_STATUS_CHANGED', metadata: { status: 'CANCELLED' } }).expect(422);
+      await create({ sequence: 4 }).expect(422);
+      expect(await db('shipment_legs')).toHaveLength(2);
+      expect(await db('shipment_events')).toHaveLength(3);
+      expect(await db('shipment_legs').where({ id: last.body.data.leg.id }).first())
+        .toMatchObject({ status: 'PENDING', origin_location_id: midpoint, planned_departure_at: null });
+      await create({ sequence: 2, originLocationId: midpoint, destinationLocationId: midpoint }).expect(201);
+    });
+
+    it.each(['PLANNED', 'IN_PROGRESS', 'COMPLETED'])('preserves route endpoints when editing a %s shipment', async (status) => {
+      const created = await create().expect(201);
+      if (status === 'COMPLETED') await db('shipment_legs').where({ id: created.body.data.leg.id }).update({ status: 'COMPLETED' });
+      await db('shipments').where({ id: shipmentId }).update({ status });
+      for (const body of [{ originLocationId: midpoint }, { destinationLocationId: midpoint }]) {
+        await request(app).patch(`/api/v1/shipments/${shipmentId}`)
+          .auth(admin.token, { type: 'bearer' }).send(body).expect(422);
+      }
+      await request(app).patch(`/api/v1/shipments/${shipmentId}`)
+        .auth(admin.token, { type: 'bearer' }).send({ description: 'Metadata correction' }).expect(200);
+      expect(await db('shipments').where({ id: shipmentId }).first())
+        .toMatchObject({ origin_location_id: origin, destination_location_id: destination });
+    });
+
+    it('serializes planning against a draft route edit', async () => {
+      const created = await create().expect(201);
+      const [planning, edit] = await Promise.all([
+        plan(), request(app).patch(`/api/v1/legs/${created.body.data.leg.id}`)
+          .auth(admin.token, { type: 'bearer' }).send({ destinationLocationId: midpoint }),
+      ]);
+      expect([[200, 422], [422, 200]]).toContainEqual([planning.status, edit.status]);
+      const parent = await db('shipments').where({ id: shipmentId }).first();
+      const leg = await db('shipment_legs').where({ id: created.body.data.leg.id }).first();
+      if (parent.status === 'PLANNED') expect(leg.destination_location_id).toBe(destination);
+      else {
+        expect(parent.status).toBe('DRAFT');
+        expect(leg.destination_location_id).toBe(midpoint);
+      }
+    });
+
+    it('serializes individually valid insertions that would conflict when combined', async () => {
+      await create({ sequence: 1, destinationLocationId: midpoint,
+        plannedDepartureAt: '2026-12-01T08:00:00Z', plannedArrivalAt: '2026-12-01T09:00:00Z' }).expect(201);
+      await create({ sequence: 30, originLocationId: midpoint,
+        plannedDepartureAt: '2026-12-01T18:00:00Z', plannedArrivalAt: '2026-12-01T20:00:00Z' }).expect(201);
+      await plan().expect(200);
+      const results = await Promise.all([
+        create({ sequence: 10, originLocationId: midpoint, destinationLocationId: midpoint,
+          plannedDepartureAt: '2026-12-01T12:00:00Z', plannedArrivalAt: '2026-12-01T13:00:00Z' }),
+        create({ sequence: 20, originLocationId: midpoint, destinationLocationId: midpoint,
+          plannedDepartureAt: '2026-12-01T10:00:00Z', plannedArrivalAt: '2026-12-01T11:00:00Z' }),
+      ]);
+      expect(results.map((response) => response.status).sort()).toEqual([201, 422]);
+      expect(await db('shipment_legs')).toHaveLength(3);
+      expect(await db('shipment_events')).toHaveLength(4);
+    });
   });
 
   it('reads shipment history with pagination and event or leg filters', async () => {

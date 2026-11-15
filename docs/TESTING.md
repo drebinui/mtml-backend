@@ -53,6 +53,9 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
   immutable ownership, role and tenant boundaries, event history and leg details.
 - Lifecycle: approved status transitions, terminal states, completion checks, command events,
   rollback after either of two event inserts fails and concurrent completion versus leg creation.
+- Route planning: unit checks for endpoints, connections and UTC chronology with missing dates;
+  PostgreSQL checks for draft repair, cancelled legs, planned-route edits, atomic rollback and
+  concurrent planning or insertion of individually valid but jointly conflicting legs.
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.

@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { AppError } from '../../errors/app-error';
-import { findShipment, lockLocations, lockShipment as lockParent, recordEvent } from '../shipments/shipments.repository';
+import { findShipment, lockLocations, lockShipment as lockParent, recordEvent, routeLegs } from '../shipments/shipments.repository';
+import { assertValidRoute } from '../shipments/route-validation';
 import * as repository from './shipment-legs.repository';
 import type { CreateLeg, CreateLegEvent, LegStatus, ListLegs, UpdateLeg } from './shipment-legs.schema';
 
@@ -30,7 +31,7 @@ export class ShipmentLegsService {
   async create(actor: { id: string; organizationId: string }, shipmentId: string, input: CreateLeg) {
     try {
       return await this.db.transaction(async (trx) => {
-        const shipment = await repository.lockShipment(trx, actor.organizationId, shipmentId);
+        const shipment = await lockParent(trx, actor.organizationId, shipmentId);
         if (!shipment) throw new AppError('NOT_FOUND');
         if (shipment.status === 'COMPLETED' || shipment.status === 'CANCELLED') {
           throw new AppError('BUSINESS_RULE_VIOLATION');
@@ -50,6 +51,7 @@ export class ShipmentLegsService {
           carrier_id: input.carrierId ?? null, planned_departure_at: input.plannedDepartureAt ?? null,
           planned_arrival_at: input.plannedArrivalAt ?? null,
         });
+        if (shipment.status !== 'DRAFT') assertValidRoute(shipment, await routeLegs(trx, shipmentId));
         await repository.recordLegCreated(trx, leg, actor.id);
         return legDto(leg);
       });
@@ -134,6 +136,7 @@ export class ShipmentLegsService {
           if (carrier.transport_mode !== data.transport_mode) throw new AppError('BUSINESS_RULE_VIOLATION');
         }
         const updated = await repository.updateLeg(trx, id, data);
+        if (parent.status !== 'DRAFT') assertValidRoute(parent, await routeLegs(trx, parent.id));
         const events = [];
         if (statusChanged) {
           events.push(await recordEvent(trx, {

@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { AppError } from '../../errors/app-error';
 import * as repository from './shipments.repository';
 import type { CreateShipment, ListEvents, ListShipments, UpdateShipment } from './shipments.schema';
+import { assertValidRoute } from './route-validation';
 
 const transitions: Record<repository.Shipment['status'], readonly repository.Shipment['status'][]> = {
   DRAFT: ['PLANNED', 'CANCELLED'],
@@ -77,6 +78,9 @@ export class ShipmentsService {
         const ids = [...new Set([data.origin_location_id, data.destination_location_id])];
         const locations = await repository.lockLocations(trx, actor.organizationId, ids);
         if (locations.length !== ids.length) throw new AppError('NOT_FOUND');
+        if (data.status !== 'DRAFT' && data.status !== 'CANCELLED') {
+          assertValidRoute(data, await repository.routeLegs(trx, id));
+        }
         const updated = await repository.updateShipment(trx, id, data);
         if (data.status !== current.status) {
           await repository.recordEvent(trx, {

@@ -83,8 +83,12 @@ Changing or clearing a carrier appends `CARRIER_ASSIGNED` with server-generated 
 and event insert are atomic. Status changes append `LEG_STATUS_CHANGED` with `{ from, to }`
 metadata in the same transaction. A PATCH changing both status and carrier writes both events;
 if either insert fails, everything rolls back. Other metadata edits do not generate lifecycle events.
-Actual times are supplied explicitly and are not inferred from a status change. Route continuity
-and chronology between different legs are not enforced yet.
+Actual times are supplied explicitly and are not inferred from a status change. In DRAFT, the
+route may be incomplete. Once PLANNED or IN_PROGRESS, every leg insertion, update or command
+must preserve the full non-cancelled route's endpoints, connectivity and known planned-time
+order (see `SHIPMENTS.md`). Validation runs inside the transaction; failure returns 422 and
+rolls back the leg and its events. Leg creation also locks the parent exclusively to serialize
+competing route changes. Actual chronology between different legs is not checked.
 
 ## Record a command event
 

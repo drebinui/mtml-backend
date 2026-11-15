@@ -63,13 +63,38 @@ Organization, creator, IDs and timestamps cannot be assigned by the client.
 Status transitions are `DRAFT → PLANNED → IN_PROGRESS → COMPLETED`. Cancellation is allowed
 from DRAFT, PLANNED or IN_PROGRESS. COMPLETED and CANCELLED cannot transition to another status.
 Skipping or reversing transitions returns 422. Repeating the current status in PATCH succeeds
-without creating a duplicate event. Shipment metadata remains editable after completion/cancellation.
+without creating a duplicate event. Shipment metadata remains editable after completion/cancellation,
+subject to the route rules below.
 
 Completion requires at least one non-cancelled leg, with every non-cancelled leg COMPLETED.
 Status changes append `SHIPMENT_STATUS_CHANGED` with `{ from, to }` metadata in the same
 transaction as the update. Parent-row locking serializes completion against leg mutations.
 Shipment status is changed explicitly; it is not recalculated automatically from leg statuses.
 Cancelling the shipment does not automatically change its leg statuses.
+
+### Route planning
+
+The route can be assembled gradually in DRAFT. Moving to PLANNED requires at least one
+non-cancelled leg. Active legs are ordered by numeric sequence (gaps remain allowed):
+
+- The first origin must equal the shipment origin.
+- Each leg must start at the preceding leg's destination.
+- The final destination must equal the shipment destination.
+- Known planned times must not move backwards along the route. A later departure cannot
+  precede an earlier arrival; equality is allowed. UTC instants are compared across offsets.
+
+Cancelled legs are excluded. Missing planned dates remain allowed, but do not reset the last
+known time: unknown dates on intervening legs cannot hide contradictory known timestamps.
+These checks do not compare actual dates across legs or require a gap-free sequence.
+
+Route validation also runs for shipment updates in PLANNED, IN_PROGRESS and COMPLETED and for
+leg creation/updates in PLANNED or IN_PROGRESS. PATCH and command events use the same rules,
+including cancellation of a leg. Invalid changes return `422 BUSINESS_RULE_VIOLATION` and roll
+back all writes and events. Cancelling a shipment remains possible even with an invalid route.
+
+Planning and all leg mutations acquire the same exclusive parent-row lock, so concurrent
+requests cannot validate incompatible route versions and commit them together. No migration
+is required; route validation belongs to the service layer.
 
 History is ordered by `createdAt ASC, id ASC`. Optional query parameters are `page`, `pageSize`,
 `eventType` and `shipmentLegId`; pagination limits match the shipment list. Existing event types
