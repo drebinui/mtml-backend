@@ -15,6 +15,9 @@ npm run test:watch        # Watch mode for local development
 
 These commands do not run TypeScript typechecking or the production build.
 Vitest transpiles test sources but does not replace `npm run typecheck` or `npm run build`.
+Run `npm run lint` separately for static lint checks. GitHub Actions runs linting,
+typechecking, tests with PostgreSQL, application compilation and a Docker image build
+on every push to `main`; see `CI.md` for details.
 
 `vitest.config.mts` explicitly selects `tests/unit/**/*.test.ts` and
 `tests/integration/**/*.test.ts`, uses `NODE_ENV=test`, restores spies and stubbed

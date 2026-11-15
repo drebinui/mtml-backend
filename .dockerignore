@@ -15,3 +15,6 @@
 **/.npmrc
 **/*.pem
 **/*.key
+
+# Configuration tests read the committed, secret-free example during the build.
+!.env.example

@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: mtms_ci
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: mtms_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mtms_ci -d mtms_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check types
+        run: npm run typecheck
+
+      - name: Run unit and integration tests with PostgreSQL
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgresql://mtms_ci:ci_only_password@127.0.0.1:5432/mtms_ci_test
+
+      - name: Build application
+        run: npm run build
+
+      - name: Build Docker image
+        run: docker build --target runtime --tag mtms-backend:ci .

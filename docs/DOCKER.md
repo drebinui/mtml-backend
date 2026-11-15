@@ -50,7 +50,8 @@ The healthcheck calls `/health` on the configured internal `PORT` (default 3000)
 It checks HTTP liveness. Use `/ready` for load-balancer/orchestrator readiness;
 dependency outages return 503 there while `/health` remains 200. See `DIAGNOSTICS.md`.
 
-The Docker context allows only source, tests and build inputs. Environment files,
+The Docker context allows only source, tests and build inputs, including the secret-free
+`.env.example` needed by configuration tests in the build stage. Actual environment files,
 Git history, local dependencies and credentials are excluded. Runtime configuration
 must be injected when starting a container.
 

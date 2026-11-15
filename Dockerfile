@@ -5,6 +5,7 @@ FROM base AS build
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json tsconfig.test.json vitest.config.mts ./
+COPY .env.example ./
 COPY src ./src
 COPY tests ./tests
 RUN npm run typecheck && npm test && npm run build \
