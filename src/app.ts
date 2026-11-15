@@ -15,6 +15,8 @@ import { carriersRoutes } from './modules/carriers/carriers.routes';
 import type { CarriersService } from './modules/carriers/carriers.service';
 import { legRoutes, shipmentLegsRoutes } from './modules/shipment-legs/shipment-legs.routes';
 import type { ShipmentLegsService } from './modules/shipment-legs/shipment-legs.service';
+import { usersRoutes } from './modules/users/users.routes';
+import type { UsersService } from './modules/users/users.service';
 
 export function createApp(
   logger: Logger = createLogger(),
@@ -22,7 +24,7 @@ export function createApp(
   auth?: { service: AuthService; secureCookie: boolean },
   resources: {
     shipments?: ShipmentsService; locations?: LocationsService;
-    carriers?: CarriersService; shipmentLegs?: ShipmentLegsService;
+    carriers?: CarriersService; shipmentLegs?: ShipmentLegsService; users?: UsersService;
   } = {},
 ) {
   const app = express();
@@ -32,6 +34,7 @@ export function createApp(
 
   app.use(diagnosticsRoutes(checkReadiness));
   if (auth) app.use('/api/v1', authRoutes(auth.service, auth.secureCookie));
+  if (auth && resources.users) app.use('/api/v1/users', usersRoutes(auth.service, resources.users));
   if (auth && resources.shipmentLegs) {
     app.use('/api/v1/shipments/:shipmentId/legs', shipmentLegsRoutes(auth.service, resources.shipmentLegs));
     app.use('/api/v1/legs', legRoutes(auth.service, resources.shipmentLegs));

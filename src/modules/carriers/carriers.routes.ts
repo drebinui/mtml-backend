@@ -1,3 +1,4 @@
+import { organizationInput, organizationScope } from '../auth/organization-access';
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate';
 import { requireRoles } from '../../middleware/require-roles';
@@ -15,14 +16,16 @@ export function carriersRoutes(auth: AuthService, service: CarriersService) {
     next();
   });
 
-  router.post('/', requireRoles('admin', 'dispatcher'), async (req, res) => {
+  router.post('/', requireRoles('super_admin', 'admin', 'dispatcher'), async (req, res) => {
     const user = res.locals.user as CurrentUser;
-    const carrier = await service.create(user.organizationId, createCarrierSchema.parse(req.body));
+    const selected = organizationInput(user, req.body);
+    const carrier = await service.create(selected.organizationId ?? user.organizationId, createCarrierSchema.parse(selected.data));
     res.status(201).json({ data: { carrier } });
   });
   router.get('/', async (req, res) => {
     const user = res.locals.user as CurrentUser;
-    const result = await service.list(user.organizationId, listCarriersSchema.parse(req.query));
+    const selected = organizationInput(user, req.query);
+    const result = await service.list(selected.organizationId ?? organizationScope(user), listCarriersSchema.parse(selected.data));
     res.json({ data: result });
   });
   return router;

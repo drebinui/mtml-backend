@@ -45,6 +45,8 @@ describe('role authorization', () => {
     ['admin', 'admin', 204], ['admin', 'dispatcher', 403], ['admin', 'customer', 403],
     ['dispatcher', 'admin', 403], ['dispatcher', 'dispatcher', 204], ['dispatcher', 'customer', 403],
     ['customer', 'admin', 403], ['customer', 'dispatcher', 403], ['customer', 'customer', 204],
+    ['super_admin', 'super_admin', 204], ['admin', 'super_admin', 403],
+    ['super_admin', 'admin', 403],
   ])('role %s on a route allowing %s returns %s', async (role, allowed, status) => {
     vi.mocked(findUserById).mockResolvedValue({ ...user, role });
     const f = fixture(allowed);
@@ -80,6 +82,12 @@ describe('role authorization', () => {
   it('rejects revoked sessions even for administrators', async () => {
     vi.mocked(hasActiveSession).mockResolvedValue(false);
     await request(fixture('admin').app).get('/restricted').auth(token, { type: 'bearer' }).expect(401);
+  });
+
+  it('accepts global administrators only when explicitly allowed by the endpoint', async () => {
+    vi.mocked(findUserById).mockResolvedValue({ ...user, role: 'super_admin' });
+    await request(fixture('super_admin', 'admin').app).get('/restricted').auth(token, { type: 'bearer' }).expect(204);
+    await request(fixture().app).get('/restricted').auth(token, { type: 'bearer' }).expect(403);
   });
 
   it('returns 401 if role middleware runs without authentication', async () => {

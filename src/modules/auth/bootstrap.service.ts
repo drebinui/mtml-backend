@@ -11,6 +11,7 @@ export const bootstrapSchema = z.object({
   lastName: z.string().trim().min(1).max(100),
   // Preserve spaces and Unicode exactly; never trim or normalize passwords.
   password: z.string().min(8).max(128).refine((value) => /\S/u.test(value)),
+  role: z.enum(['admin', 'super_admin']).optional(),
 });
 
 export type BootstrapInput = z.input<typeof bootstrapSchema>;
@@ -51,7 +52,7 @@ export class BootstrapService {
         password_hash: passwordHash,
         first_name: firstName,
         last_name: lastName,
-        role: 'admin',
+        role: data.data.role ?? 'admin',
       });
       return { organizationId: organization.id, userId: user.id };
     });

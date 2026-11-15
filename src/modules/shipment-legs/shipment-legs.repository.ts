@@ -49,10 +49,12 @@ export async function listLegs(db: Knex, shipmentId: string, filter: ListLegs) {
   return { rows, total: Number(count!.total) };
 }
 
-export async function findLeg(db: Knex, organizationId: string, id: string) {
-  return db<ShipmentLeg>('shipment_legs').select('shipment_legs.*')
+export async function findLeg(db: Knex, organizationId: string | null, id: string) {
+  const query = db<ShipmentLeg>('shipment_legs').select('shipment_legs.*')
     .join('shipments', 'shipments.id', 'shipment_legs.shipment_id')
-    .where('shipments.organization_id', organizationId).where('shipment_legs.id', id).first();
+    .where('shipment_legs.id', id);
+  if (organizationId !== null) query.where('shipments.organization_id', organizationId);
+  return query.first();
 }
 
 export async function lockLeg(trx: Knex.Transaction, shipmentId: string, id: string) {

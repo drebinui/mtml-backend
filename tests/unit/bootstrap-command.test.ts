@@ -36,6 +36,8 @@ describe('bootstrap command', () => {
     });
     expect(() => parseBootstrapArgs([])).toThrow('Required arguments');
     expect(() => parseBootstrapArgs([...args, '--password', 'secret'])).toThrow();
+    expect(parseBootstrapArgs([...args, '--role', 'super_admin']).role).toBe('super_admin');
+    expect(() => parseBootstrapArgs([...args, '--role', 'customer'])).toThrow('Bootstrap role');
   });
 
   it('does not echo accidental password arguments in CLI errors', () => {

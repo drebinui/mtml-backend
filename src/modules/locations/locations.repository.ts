@@ -20,9 +20,11 @@ export async function insertLocation(db: Knex, data: Omit<Location, 'id' | 'crea
   return location!;
 }
 
-export async function listLocations(db: Knex, organizationId: string, filter: ListLocations) {
-  const query = db<Location>('locations')
-    .where((builder) => builder.whereNull('organization_id').orWhere('organization_id', organizationId));
+export async function listLocations(db: Knex, organizationId: string | null, filter: ListLocations) {
+  const query = db<Location>('locations');
+  if (organizationId !== null) {
+    query.where((builder) => builder.whereNull('organization_id').orWhere('organization_id', organizationId));
+  }
   if (filter.type) query.where({ type: filter.type });
   if (filter.countryCode) query.where({ country_code: filter.countryCode });
   if (filter.city) query.whereRaw('lower(city) = lower(?)', [filter.city]);

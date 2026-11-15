@@ -105,12 +105,13 @@ All session endpoints return `Cache-Control: no-store`.
 Use `requireRoles` after `authenticate` on routes that need role restrictions:
 
 ```typescript
-router.post('/shipments', authenticate(authService), requireRoles('admin', 'dispatcher'), createShipment);
+router.post('/shipments', authenticate(authService), requireRoles('super_admin', 'admin', 'dispatcher'), createShipment);
 ```
 
 Roles are checked against the current user loaded from PostgreSQL, not client input or stale JWT
 claims. Missing authentication returns 401; a role outside the explicit list returns 403.
-An empty list denies every role. Admin has no implicit bypass or global organization access.
+An empty list denies every role. `admin` remains company-scoped. `super_admin` has global organization access on resource
+endpoints, which explicitly allow that role. The generic middleware still uses explicit allowlists.
 Existing authentication endpoints keep their current access rules; `/users/me` allows every
 authenticated role. Tenant isolation must also be enforced in resource queries using the
 authenticated user's `organizationId`.
@@ -162,7 +163,9 @@ The command rejects interactive stdin so terminal echo cannot expose the passwor
 Organization and administrator creation runs in a single transaction. Table locks serialize
 concurrent bootstrap attempts and block competing writes until the transaction finishes.
 An existing organization or user causes failure without modifying existing records.
-Bootstrap never resets a password or grants privileges to an existing user.
+Bootstrap never resets a password or grants privileges to an existing user. Optional
+`--role super_admin` explicitly creates a global administrator in an empty database; the
+default remains the company role `admin`. See `USERS.md` for management endpoints and scopes.
 Success prints only the new organization and user UUIDs. Failure exits with code 1;
 database error details, password hashes and credentials are not printed.
 

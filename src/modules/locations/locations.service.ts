@@ -30,18 +30,19 @@ export class LocationsService {
       if (failure?.code === '23505' && failure.constraint === 'locations_organization_iata_unique') {
         throw new AppError('CONFLICT');
       }
+      if (failure?.code === '23503') throw new AppError('NOT_FOUND');
       throw error;
     }
   }
 
-  async list(organizationId: string, filter: ListLocations) {
+  async list(organizationId: string | null, filter: ListLocations) {
     const load = () => this.db.transaction(async (trx) => {
       const { rows, total } = await repository.listLocations(trx, organizationId, filter);
       return { locations: rows.map(locationDto), pagination: {
         page: filter.page, pageSize: filter.pageSize, total, totalPages: Math.ceil(total / filter.pageSize),
       } };
     }, { isolationLevel: 'repeatable read', readOnly: true });
-    return this.cache ? this.cache.remember({ resource: 'locations', organizationId, filter,
+    return this.cache && organizationId !== null ? this.cache.remember({ resource: 'locations', organizationId, filter,
       schema: locationListResultSchema.refine((result) => result.locations.every((location) =>
         location.organizationId === null || location.organizationId === organizationId)), load }) : load();
   }

@@ -98,3 +98,13 @@ TEST_REDIS_URL=redis://127.0.0.1:6379/15 npm test
 
 To run both external-service suites, also set `TEST_DATABASE_URL` to a dedicated local PostgreSQL
 database ending in `_test`. Neither test URL is loaded from `.env.local`. CI provisions both services.
+
+## User management and administrator scopes
+
+`users.test.ts` exercises real PostgreSQL user creation/listing, password verification and login,
+company/global roles, privilege escalation rejection, duplicate-email races, transaction rollback,
+pagination/filtering, session revocation and database-role demotion. It also verifies global
+shipment/leg/reference access and publication/cache invalidation for the actual resource owner.
+Socket.IO tests cover cross-company global subscriptions and loss of access after demotion.
+The foundation migration suite includes the global-role migration; bootstrap tests cover explicit
+global creation without changing the default company administrator role.

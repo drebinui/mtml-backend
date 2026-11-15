@@ -167,9 +167,14 @@ Implement:
 
 Initial roles:
 
+- `super_admin` — global access across organizations.
 - `admin`
 - `dispatcher`
 - `customer`
+
+`admin` is a company administrator restricted to their own organization. Only `super_admin`
+has global scope and may create other global administrators. Keep company isolation for
+all other roles and derive permissions from the current database role.
 
 Never trust an organization ID supplied by a client without checking authorization.
 

@@ -33,8 +33,8 @@ async function fixture() {
   vi.spyOn(repository, 'hasActiveSession').mockImplementation(async (_db, id) => !revoked.has(id));
   const logs = captureLogs();
   const auth = new AuthService({} as Knex, secret);
-  const hasShipment = vi.fn(async (organizationId: string, shipmentId: string) =>
-    ownership.get(shipmentId) === organizationId);
+  const hasShipment = vi.fn(async (organizationId: string | null, shipmentId: string) =>
+    ownership.has(shipmentId) && (organizationId === null || ownership.get(shipmentId) === organizationId));
   const realtime = createShipmentSockets({ auth, hasShipment, logger: logs.logger });
   const server = createServer((_req, res) => res.end('ok'));
   realtime.attach(server);
@@ -86,7 +86,7 @@ afterEach(async () => {
 describe('shipment Socket.IO', () => {
   it.each(['websocket', 'polling'])('authenticates and subscribes all roles over %s', async (transport) => {
     const f = await fixture();
-    for (const role of ['admin', 'dispatcher', 'customer'] as const) {
+    for (const role of ['super_admin', 'admin', 'dispatcher', 'customer'] as const) {
       const socket = await f.connect(f.client({ accessToken: f.token(role).accessToken }, transport));
       expect(await command(socket, 'shipment:subscribe', { shipmentId: f.shipmentId.toUpperCase() }))
         .toEqual({ ok: true, data: { shipmentId: f.shipmentId } });
@@ -159,6 +159,24 @@ describe('shipment Socket.IO', () => {
     }
     expect(await delivered).toEqual({ shipmentId: f.shipmentId, legId, occurredAt: expect.any(String) });
     expect(received).toEqual(['shipment:updated', 'shipment:status_changed', 'leg:updated', 'leg:status_changed']);
+  });
+
+  it('allows global administrators to subscribe across organizations and removes access after demotion', async () => {
+    const f = await fixture();
+    const identity = f.token('super_admin', randomUUID());
+    const socket = await f.connect(f.client({ accessToken: identity.accessToken }));
+    expect((await command(socket, 'shipment:subscribe', { shipmentId: f.shipmentId })).ok).toBe(true);
+    const delivered = waitFor<Record<string, string>>(socket, 'shipment:updated');
+    f.publish({ event: 'shipment:updated', organizationId: f.organizationId, shipmentId: f.shipmentId });
+    expect((await delivered).shipmentId).toBe(f.shipmentId);
+    expect((await command(socket, 'shipment:subscribe', { shipmentId: randomUUID() })).error?.code).toBe('NOT_FOUND');
+    f.users.get(identity.id)!.role = 'admin';
+    const received = vi.fn();
+    socket.on('shipment:updated', received);
+    f.publish({ event: 'shipment:updated', organizationId: f.organizationId, shipmentId: f.shipmentId });
+    await command(socket, 'shipment:unsubscribe', { shipmentId: f.shipmentId });
+    expect(received).not.toHaveBeenCalled();
+    expect((await command(socket, 'shipment:subscribe', { shipmentId: f.shipmentId })).error?.code).toBe('NOT_FOUND');
   });
 
   it.each(['subscribe', 'delivery'])('rejects a revoked session before %s', async (operation) => {

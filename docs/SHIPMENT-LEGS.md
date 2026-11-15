@@ -4,13 +4,14 @@ Both endpoints require `Authorization: Bearer <access token>` and return `Cache-
 
 | Method | Endpoint | Roles | Result |
 | --- | --- | --- | --- |
-| POST | `/api/v1/shipments/:shipmentId/legs` | admin, dispatcher | 201 with `{ data: { leg } }` |
+| POST | `/api/v1/shipments/:shipmentId/legs` | super_admin, admin, dispatcher | 201 with `{ data: { leg } }` |
 | GET | `/api/v1/shipments/:shipmentId/legs` | all authenticated roles | 200 with `{ data: { legs, pagination } }` |
 | GET | `/api/v1/legs/:id` | all authenticated roles | 200 with `{ data: { leg } }` |
-| PATCH | `/api/v1/legs/:id` | admin, dispatcher | 200 with `{ data: { leg } }` |
-| POST | `/api/v1/legs/:id/events` | admin, dispatcher | 201 with `{ data: { event } }` |
+| PATCH | `/api/v1/legs/:id` | super_admin, admin, dispatcher | 200 with `{ data: { leg } }` |
+| POST | `/api/v1/legs/:id/events` | super_admin, admin, dispatcher | 201 with `{ data: { event } }` |
 
-Missing and foreign shipments return the same 404, including for administrators. An existing
+Missing and foreign shipments return the same 404 for company-scoped roles, including `admin`.
+`super_admin` may access shipments across organizations. An existing
 shipment without legs returns an empty list with status 200.
 
 ## Create
@@ -115,3 +116,10 @@ it is trimmed and must contain 1–2000 characters. Server-generated event metad
 the actual `{ from, to }` values; actor, shipment, leg and timestamp come from the server.
 Commands that do not change the status or carrier return 422 and create no event. This differs
 from an idempotent PATCH. Arbitrary metadata and client-controlled actor or parent IDs return 400.
+
+## Global administrator exception
+
+The tenant rules above apply to `admin`, `dispatcher` and `customer`. `super_admin` can
+access resources across organizations. Collection reads/creation for shipments, carriers and
+locations support explicit organization selection for that role. Shipment/leg references
+must still be shared or belong to the shipment owner. See `USERS.md` for the full policy.

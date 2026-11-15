@@ -64,9 +64,16 @@ The shipment has an overall status derived from its transportation lifecycle.
 
 ## 4. User roles
 
-### Admin
+### Global administrator (`super_admin`)
 
-- Manage users and organizations.
+- Access resources across every organization.
+- Create and list users in any organization, including global administrators.
+- Select an organization when creating shipments, carriers or locations.
+- Use organization management when that API is implemented.
+
+### Company administrator (`admin`)
+
+- Create and list users only within their own organization.
 - Manage carriers and locations.
 - Access authorized system administration functions.
 - Manage shipments according to administrative permissions.
@@ -88,7 +95,10 @@ The shipment has an overall status derived from its transportation lifecycle.
 
 Customers must not access shipments belonging to other organizations.
 
-For the MVP, admin and dispatcher access should also have explicitly defined organization scopes rather than assuming unrestricted global access.
+Company administrators, dispatchers and customers remain organization-scoped. Only `super_admin`
+has global access, derived from the current database role. A company administrator cannot create
+a global administrator. All users retain an associated organization for identity/default creation;
+this association does not restrict the global administrator. See `USERS.md`.
 
 ## 5. Main domain entities
 
@@ -263,7 +273,7 @@ Initial fields:
 - `revoked_at` (nullable)
 - `created_at`
 
-The initial schema is implemented through ten Knex migrations. See `DATABASE.md` for constraints,
+The initial schema is implemented through eleven Knex migrations, including the new global-administrator role constraint. See `DATABASE.md` for constraints,
 indexes and migration operations. Tracking positions and notifications currently have storage only.
 
 ## 6. Shipment lifecycle
@@ -311,6 +321,8 @@ Base prefix:
 | POST | `/auth/refresh` | Refresh access token |
 | POST | `/auth/logout` | Revoke session |
 | GET | `/users/me` | Current user |
+| POST | `/users` | Create a user (company or global administrator) |
+| GET | `/users` | List authorized users with pagination and filters |
 
 ### Shipments
 
@@ -360,8 +372,8 @@ Both WebSocket and HTTP long-polling transports are supported. Access JWTs are s
 Clients send `shipment:subscribe` with `{ shipmentId }` to join `shipment:{shipmentId}` and
 `shipment:unsubscribe` to leave. Commands require acknowledgement callbacks. Current sessions
 and organization-scoped shipment access are checked for subscriptions and before each delivery.
-All authenticated roles may subscribe to their own organization's shipments. Administrators have
-no global bypass. Connections close at JWT expiration and must reconnect with a fresh token.
+Company roles may subscribe to their own organization's shipments; `super_admin` may subscribe
+across organizations. The current database role is checked again before each delivery. Connections close at JWT expiration and must reconnect with a fresh token.
 
 Implemented notifications are `shipment:updated`, `shipment:status_changed`, `leg:updated`
 and `leg:status_changed`. Services publish only after successful database transactions. Payloads
@@ -738,9 +750,10 @@ The repository includes the following implemented components:
 | Foundation | Express, strict TypeScript, validated environment configuration, Pino request logging and centralized errors |
 | Lifecycle | Dependency checks, bounded startup/shutdown, `/health` and `/ready` |
 | Infrastructure | Local PostgreSQL 18 and Redis 8 Compose services, Knex pool, Redis client and a multi-stage Node.js 24 Dockerfile |
-| Database | Ten migrations covering organizations, users, reference data, shipments, legs, history, tracking, notifications and refresh tokens |
+| Database | Eleven migrations covering organizations, users, reference data, shipments, legs, history, tracking, notifications and refresh tokens |
 | Authentication | scrypt passwords, local administrator bootstrap, login, JWTs, refresh rotation/reuse detection, logout and `/users/me` |
-| Authorization | Current database roles, organization-scoped resources and generic 404 responses for foreign resources |
+| Authorization | Global super_admin, company-scoped admin/dispatcher/customer, current database roles and safe foreign-resource errors |
+| Users | Admin-only creation/listing, password hashing, company isolation, global organization/role/email filters and pagination |
 | Logistics | Carrier/location list and create APIs; shipment/leg list, create, details and update APIs; carrier assignment and event history |
 | Business rules | Status transitions, completion conditions, route connectivity and known planned-time ordering, transactions and concurrent mutation locks |
 | Real-time | Authenticated Socket.IO subscriptions, tenant checks, post-commit shipment/leg notifications and lifecycle cleanup |
@@ -749,8 +762,9 @@ The repository includes the following implemented components:
 | CI | GitHub Actions checks and application/Docker builds on push to `main` |
 | Contracts | OpenAPI for implemented HTTP endpoints and focused documentation under `docs/` |
 
-Organizations and users have schema and repository support, but there is no general management
-API or public registration. Initial administrator provisioning is restricted to LOCAL.
+User creation/listing is implemented; organization management, user updates/deletion and public
+registration are not. Initial administrator bootstrap is LOCAL-only and can explicitly create a
+`super_admin` in an empty database. Existing company administrators are never promoted automatically.
 Caching for shipments/external providers, external provider clients, tracking APIs, notification
 APIs, image publication and remote deployments remain unimplemented. Hosting has not been selected.
 There is no distributed Socket.IO adapter or durable real-time event delivery.
@@ -765,7 +779,8 @@ Implement and review these separately:
 
 1. Extend caching only where useful, with explicit consistency, authorization and invalidation
    rules; carrier/location list caching is already implemented.
-2. Implement organization-scoped user administration and a provisioning workflow for DEV/PROD.
+2. Implement organization management and a separately authorized DEV/PROD provisioning workflow;
+   user creation/listing and the two administrator scopes are implemented.
 3. Add external integrations one provider at a time, with normalized DTOs, timeouts and mocks.
 4. Define tracking ingestion and access rules before implementing tracking endpoints and events.
 5. Select hosting and configure image publication and DEV deployment; deploy to PROD only

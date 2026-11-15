@@ -1,3 +1,4 @@
+import { organizationScope } from '../auth/organization-access';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../../middleware/authenticate';
@@ -16,7 +17,7 @@ export function shipmentLegsRoutes(auth: AuthService, service: ShipmentLegsServi
     next();
   });
 
-  router.post<{ shipmentId: string }>('/', requireRoles('admin', 'dispatcher'), async (req, res) => {
+  router.post<{ shipmentId: string }>('/', requireRoles('super_admin', 'admin', 'dispatcher'), async (req, res) => {
     const user = res.locals.user as CurrentUser;
     const shipmentId = z.uuid().parse(req.params.shipmentId);
     const leg = await service.create(user, shipmentId, createLegSchema.parse(req.body));
@@ -25,7 +26,7 @@ export function shipmentLegsRoutes(auth: AuthService, service: ShipmentLegsServi
   router.get<{ shipmentId: string }>('/', async (req, res) => {
     const user = res.locals.user as CurrentUser;
     const shipmentId = z.uuid().parse(req.params.shipmentId);
-    const result = await service.list(user.organizationId, shipmentId, listLegsSchema.parse(req.query));
+    const result = await service.list(organizationScope(user), shipmentId, listLegsSchema.parse(req.query));
     res.json({ data: result });
   });
   return router;
@@ -40,15 +41,15 @@ export function legRoutes(auth: AuthService, service: ShipmentLegsService) {
   });
   router.get('/:id', async (req, res) => {
     const user = res.locals.user as CurrentUser;
-    const leg = await service.get(user.organizationId, z.uuid().parse(req.params.id));
+    const leg = await service.get(organizationScope(user), z.uuid().parse(req.params.id));
     res.json({ data: { leg } });
   });
-  router.patch('/:id', requireRoles('admin', 'dispatcher'), async (req, res) => {
+  router.patch('/:id', requireRoles('super_admin', 'admin', 'dispatcher'), async (req, res) => {
     const user = res.locals.user as CurrentUser;
     const leg = await service.update(user, z.uuid().parse(req.params.id), updateLegSchema.parse(req.body));
     res.json({ data: { leg } });
   });
-  router.post('/:id/events', requireRoles('admin', 'dispatcher'), async (req, res) => {
+  router.post('/:id/events', requireRoles('super_admin', 'admin', 'dispatcher'), async (req, res) => {
     const user = res.locals.user as CurrentUser;
     const event = await service.recordEvent(user, z.uuid().parse(req.params.id), createLegEventSchema.parse(req.body));
     res.status(201).json({ data: { event } });

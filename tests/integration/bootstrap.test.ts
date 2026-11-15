@@ -5,6 +5,7 @@ import { parseEnv } from '../../src/config/env-schema';
 import { createDatabaseConfig } from '../../src/database/config';
 import * as organizationsMigration from '../../src/database/migrations/20261114000000_create_organizations';
 import * as usersMigration from '../../src/database/migrations/20261114000001_create_users';
+import * as superAdminMigration from '../../src/database/migrations/20261115000000_add_super_admin_role';
 import { BootstrapAlreadyCompletedError, BootstrapService } from '../../src/modules/auth/bootstrap.service';
 import { UsersRepository } from '../../src/modules/users/users.repository';
 import { verifyPassword } from '../../src/modules/auth/password';
@@ -35,6 +36,7 @@ describe.skipIf(!databaseUrl)('first administrator bootstrap', { timeout: 20000 
     await db.transaction(async (trx) => {
       await organizationsMigration.up(trx);
       await usersMigration.up(trx);
+      await superAdminMigration.up(trx);
     });
   });
 
@@ -79,6 +81,11 @@ describe.skipIf(!databaseUrl)('first administrator bootstrap', { timeout: 20000 
       .rejects.toBeInstanceOf(BootstrapAlreadyCompletedError);
     expect(await db('users')).toHaveLength(0);
     expect(await db('organizations')).toHaveLength(1);
+  });
+
+  it('creates a global administrator only when that role is explicitly requested', async () => {
+    const result = await new BootstrapService(db).createFirstAdmin({ ...input, role: 'super_admin' });
+    expect((await db('users').where({ id: result.userId }).first()).role).toBe('super_admin');
   });
 
   it('rolls back both records when user creation fails', async () => {

@@ -70,7 +70,9 @@ with a table-specific `BEFORE UPDATE` trigger for `updated_at`.
 | `carriers` | Optional `organization_id uuid`; required `name varchar(255)`, `transport_mode varchar(10)` |
 | `locations` | Optional `organization_id uuid`, `city varchar(100)`, `iata_code varchar(3)`; required `name varchar(255)`, `type varchar(20)`, `country_code varchar(2)`, `latitude double precision`, `longitude double precision` |
 
-- User roles are `admin`, `dispatcher` or `customer`, with no default role.
+- User roles are `super_admin`, `admin`, `dispatcher` or `customer`, with no database default role.
+  A new migration extends the original constraint without promoting existing users. All roles
+  retain a required organization association; `super_admin` global access is enforced by services.
 - User emails have a global unique index on `lower(email)`. Names and emails must not be blank.
 - Each carrier supports one transport mode: `ROAD` or `AIR`. Carrier names need not be unique.
 - Location types are `CITY`, `WAREHOUSE`, `AIRPORT` or `OTHER`. Names and non-null cities must not be blank.

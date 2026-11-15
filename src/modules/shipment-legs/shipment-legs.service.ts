@@ -1,3 +1,4 @@
+import { organizationScope, type OrganizationActor } from '../auth/organization-access';
 import type { Knex } from 'knex';
 import { AppError } from '../../errors/app-error';
 import { findShipment, lockLocations, lockShipment as lockParent, recordEvent, routeLegs } from '../shipments/shipments.repository';
@@ -29,20 +30,20 @@ function legDto(row: repository.ShipmentLeg) {
 export class ShipmentLegsService {
   constructor(private readonly db: Knex, private readonly publish: PublishShipmentUpdate = ignoreShipmentUpdate) {}
 
-  async create(actor: { id: string; organizationId: string }, shipmentId: string, input: CreateLeg) {
+  async create(actor: OrganizationActor, shipmentId: string, input: CreateLeg) {
     try {
       const result = await this.db.transaction(async (trx) => {
-        const shipment = await lockParent(trx, actor.organizationId, shipmentId);
+        const shipment = await lockParent(trx, organizationScope(actor), shipmentId);
         if (!shipment) throw new AppError('NOT_FOUND');
         if (shipment.status === 'COMPLETED' || shipment.status === 'CANCELLED') {
           throw new AppError('BUSINESS_RULE_VIOLATION');
         }
         const ids = [...new Set([input.originLocationId, input.destinationLocationId])];
-        const locations = await lockLocations(trx, actor.organizationId, ids);
+        const locations = await lockLocations(trx, shipment.organization_id, ids);
         if (locations.length !== ids.length) throw new AppError('NOT_FOUND');
 
         if (input.carrierId) {
-          const carrier = await repository.lockCarrier(trx, actor.organizationId, input.carrierId);
+          const carrier = await repository.lockCarrier(trx, shipment.organization_id, input.carrierId);
           if (!carrier) throw new AppError('NOT_FOUND');
           if (carrier.transport_mode !== input.transportMode) throw new AppError('BUSINESS_RULE_VIOLATION');
         }
@@ -54,10 +55,10 @@ export class ShipmentLegsService {
         });
         if (shipment.status !== 'DRAFT') assertValidRoute(shipment, await routeLegs(trx, shipmentId));
         await repository.recordLegCreated(trx, leg, actor.id);
-        return legDto(leg);
+        return { leg: legDto(leg), organizationId: shipment.organization_id };
       });
-      this.publish({ event: 'leg:updated', organizationId: actor.organizationId, shipmentId, legId: result.id });
-      return result;
+      this.publish({ event: 'leg:updated', organizationId: result.organizationId, shipmentId, legId: result.leg.id });
+      return result.leg;
     } catch (error) {
       const failure = error as { code?: string; constraint?: string } | null;
       if (failure?.code === '23505' && failure.constraint === 'shipment_legs_shipment_sequence_unique') {
@@ -67,7 +68,7 @@ export class ShipmentLegsService {
     }
   }
 
-  async list(organizationId: string, shipmentId: string, filter: ListLegs) {
+  async list(organizationId: string | null, shipmentId: string, filter: ListLegs) {
     return this.db.transaction(async (trx) => {
       if (!await findShipment(trx, organizationId, shipmentId)) throw new AppError('NOT_FOUND');
       const { rows, total } = await repository.listLegs(trx, shipmentId, filter);
@@ -77,31 +78,31 @@ export class ShipmentLegsService {
     }, { isolationLevel: 'repeatable read', readOnly: true });
   }
 
-  async get(organizationId: string, id: string) {
+  async get(organizationId: string | null, id: string) {
     const leg = await repository.findLeg(this.db, organizationId, id);
     if (!leg) throw new AppError('NOT_FOUND');
     return legDto(leg);
   }
 
-  async update(actor: { id: string; organizationId: string }, id: string, input: UpdateLeg) {
+  async update(actor: OrganizationActor, id: string, input: UpdateLeg) {
     return (await this.change(actor, id, input)).leg;
   }
 
-  async recordEvent(actor: { id: string; organizationId: string }, id: string, input: CreateLegEvent) {
+  async recordEvent(actor: OrganizationActor, id: string, input: CreateLegEvent) {
     const patch = input.eventType === 'LEG_STATUS_CHANGED'
       ? { status: input.metadata.status } : { carrierId: input.metadata.carrierId };
     const result = await this.change(actor, id, patch, { description: input.description ?? null, requireEvent: true });
     return result.events[0]!;
   }
 
-  private async change(actor: { id: string; organizationId: string }, id: string, input: UpdateLeg,
+  private async change(actor: OrganizationActor, id: string, input: UpdateLeg,
     options: { description?: string | null; requireEvent?: boolean } = {}) {
     try {
       const result = await this.db.transaction(async (trx) => {
-        const found = await repository.findLeg(trx, actor.organizationId, id);
+        const found = await repository.findLeg(trx, organizationScope(actor), id);
         if (!found) throw new AppError('NOT_FOUND');
         // Lock parent before child so concurrent shipment and leg updates use the same order.
-        const parent = await lockParent(trx, actor.organizationId, found.shipment_id);
+        const parent = await lockParent(trx, organizationScope(actor), found.shipment_id);
         const current = await repository.lockLeg(trx, found.shipment_id, id);
         if (!parent || !current) throw new AppError('NOT_FOUND');
         if (parent.status === 'COMPLETED' || parent.status === 'CANCELLED') {
@@ -131,10 +132,10 @@ export class ShipmentLegsService {
           throw new AppError('BUSINESS_RULE_VIOLATION');
         }
         const ids = [...new Set([data.origin_location_id, data.destination_location_id])];
-        const locations = await lockLocations(trx, actor.organizationId, ids);
+        const locations = await lockLocations(trx, parent.organization_id, ids);
         if (locations.length !== ids.length) throw new AppError('NOT_FOUND');
         if (data.carrier_id) {
-          const carrier = await repository.lockCarrier(trx, actor.organizationId, data.carrier_id);
+          const carrier = await repository.lockCarrier(trx, parent.organization_id, data.carrier_id);
           if (!carrier) throw new AppError('NOT_FOUND');
           if (carrier.transport_mode !== data.transport_mode) throw new AppError('BUSINESS_RULE_VIOLATION');
         }
@@ -155,9 +156,9 @@ export class ShipmentLegsService {
             metadata: { from: current.carrier_id, to: data.carrier_id },
           }));
         }
-        return { leg: legDto(updated), events };
+        return { leg: legDto(updated), events, organizationId: parent.organization_id };
       });
-      const scope = { organizationId: actor.organizationId, shipmentId: result.leg.shipmentId, legId: id };
+      const scope = { organizationId: result.organizationId, shipmentId: result.leg.shipmentId, legId: id };
       this.publish({ event: 'leg:updated', ...scope });
       if (result.events.some((event) => event.eventType === 'LEG_STATUS_CHANGED')) {
         this.publish({ event: 'leg:status_changed', ...scope });

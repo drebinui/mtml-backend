@@ -16,6 +16,7 @@ import { findShipment } from './modules/shipments/shipments.repository';
 import { createShipmentSockets } from './websocket/shipment-sockets';
 import { ReferenceCache } from './cache/reference-cache';
 import { createRedisReferenceStore } from './cache/redis-reference-store';
+import { UsersService } from './modules/users/users.service';
 
 let removeProcessHandlers = () => {};
 let lifecycle: ApplicationLifecycle | undefined;
@@ -40,6 +41,7 @@ const server = createServer(createApp(logger, checkReadiness, {
     service: auth, secureCookie: env.APP_ENV !== 'local',
   }, {
     shipments: new ShipmentsService(db, realtime.publish),
+    users: new UsersService(db),
     locations: new LocationsService(db, referenceCache),
     carriers: new CarriersService(db, referenceCache),
     shipmentLegs: new ShipmentLegsService(db, realtime.publish),

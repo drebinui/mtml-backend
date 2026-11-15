@@ -15,9 +15,11 @@ export async function insertCarrier(db: Knex, data: Omit<Carrier, 'id' | 'create
   return carrier!;
 }
 
-export async function listCarriers(db: Knex, organizationId: string, filter: ListCarriers) {
-  const query = db<Carrier>('carriers')
-    .where((builder) => builder.whereNull('organization_id').orWhere('organization_id', organizationId));
+export async function listCarriers(db: Knex, organizationId: string | null, filter: ListCarriers) {
+  const query = db<Carrier>('carriers');
+  if (organizationId !== null) {
+    query.where((builder) => builder.whereNull('organization_id').orWhere('organization_id', organizationId));
+  }
   if (filter.transportMode) query.where({ transport_mode: filter.transportMode });
 
   const rows = await query.clone().orderBy('created_at', 'desc').orderBy('id', 'desc')

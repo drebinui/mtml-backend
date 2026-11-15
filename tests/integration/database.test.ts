@@ -13,6 +13,7 @@ import * as shipmentEventsMigration from '../../src/database/migrations/20261114
 import * as trackingPositionsMigration from '../../src/database/migrations/20261114000007_create_tracking_positions';
 import * as notificationsMigration from '../../src/database/migrations/20261114000008_create_notifications';
 import * as refreshTokensMigration from '../../src/database/migrations/20261114000009_create_refresh_tokens';
+import * as superAdminMigration from '../../src/database/migrations/20261115000000_add_super_admin_role';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const migrations: Record<string, Knex.Migration> = {
@@ -26,6 +27,7 @@ const migrations: Record<string, Knex.Migration> = {
   '20261114000007_create_tracking_positions.js': trackingPositionsMigration,
   '20261114000008_create_notifications.js': notificationsMigration,
   '20261114000009_create_refresh_tokens.js': refreshTokensMigration,
+  '20261115000000_add_super_admin_role.js': superAdminMigration,
 };
 const migrationNames = Object.keys(migrations);
 

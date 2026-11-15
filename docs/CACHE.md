@@ -84,3 +84,10 @@ refills, corrupt entries, disabled/offline behavior and command deadlines. Postg
 tests exercise both services with caching enabled and verify tenant isolation and creation
 invalidation. Optional real Redis tests use `TEST_REDIS_URL` (see `TESTING.md`); CI runs them
 against a temporary Redis 8 service.
+
+## Administrator scope
+
+Global (`super_admin`) reference lists bypass Redis. When a global administrator selects an
+organization, lists use that organization's normal cache. Creation invalidates the selected
+organization, regardless of the administrator's associated organization. Company `admin`
+accounts continue to use only their own organization's cached lists. See `USERS.md`.

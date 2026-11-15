@@ -19,16 +19,21 @@ export function parseBootstrapArgs(args: string[]): Omit<BootstrapInput, 'passwo
       email: { type: 'string' },
       'first-name': { type: 'string' },
       'last-name': { type: 'string' },
+      role: { type: 'string' },
     },
   });
   if (!values.organization || !values.email || !values['first-name'] || !values['last-name']) {
     throw new Error('Required arguments: --organization, --email, --first-name, --last-name. Supply the password via stdin.');
+  }
+  if (values.role !== undefined && values.role !== 'admin' && values.role !== 'super_admin') {
+    throw new Error('Bootstrap role must be admin or super_admin.');
   }
   return {
     organizationName: values.organization,
     email: values.email,
     firstName: values['first-name'],
     lastName: values['last-name'],
+    ...(values.role ? { role: values.role } : {}),
   };
 }
 

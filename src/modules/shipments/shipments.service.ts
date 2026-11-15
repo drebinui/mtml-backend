@@ -1,3 +1,4 @@
+import { organizationScope, type OrganizationActor } from '../auth/organization-access';
 import type { Knex } from 'knex';
 import { AppError } from '../../errors/app-error';
 import * as repository from './shipments.repository';
@@ -25,7 +26,7 @@ function shipmentDto(row: repository.Shipment) {
 export class ShipmentsService {
   constructor(private readonly db: Knex, private readonly publish: PublishShipmentUpdate = ignoreShipmentUpdate) {}
 
-  async create(actor: { id: string; organizationId: string }, input: CreateShipment) {
+  async create(actor: OrganizationActor, input: CreateShipment) {
     try {
       const result = await this.db.transaction(async (trx) => {
         const ids = [...new Set([input.originLocationId, input.destinationLocationId])];
@@ -47,20 +48,21 @@ export class ShipmentsService {
       if (failure?.code === '23505' && failure.constraint === 'shipments_organization_reference_unique') {
         throw new AppError('CONFLICT');
       }
+      if (failure?.code === '23503') throw new AppError('NOT_FOUND');
       throw error;
     }
   }
 
-  async get(organizationId: string, id: string) {
+  async get(organizationId: string | null, id: string) {
     const shipment = await repository.findShipment(this.db, organizationId, id);
     if (!shipment) throw new AppError('NOT_FOUND');
     return shipmentDto(shipment);
   }
 
-  async update(actor: { id: string; organizationId: string }, id: string, input: UpdateShipment) {
+  async update(actor: OrganizationActor, id: string, input: UpdateShipment) {
     try {
       const result = await this.db.transaction(async (trx) => {
-        const current = await repository.lockShipment(trx, actor.organizationId, id);
+        const current = await repository.lockShipment(trx, organizationScope(actor), id);
         if (!current) throw new AppError('NOT_FOUND');
         const data = {
           reference_number: input.referenceNumber ?? current.reference_number,
@@ -79,7 +81,7 @@ export class ShipmentsService {
           }
         }
         const ids = [...new Set([data.origin_location_id, data.destination_location_id])];
-        const locations = await repository.lockLocations(trx, actor.organizationId, ids);
+        const locations = await repository.lockLocations(trx, current.organization_id, ids);
         if (locations.length !== ids.length) throw new AppError('NOT_FOUND');
         if (data.status !== 'DRAFT' && data.status !== 'CANCELLED') {
           assertValidRoute(data, await repository.routeLegs(trx, id));
@@ -93,9 +95,9 @@ export class ShipmentsService {
         }
         return { shipment: shipmentDto(updated), statusChanged: data.status !== current.status };
       });
-      this.publish({ event: 'shipment:updated', organizationId: actor.organizationId, shipmentId: id });
+      this.publish({ event: 'shipment:updated', organizationId: result.shipment.organizationId, shipmentId: id });
       if (result.statusChanged) {
-        this.publish({ event: 'shipment:status_changed', organizationId: actor.organizationId, shipmentId: id });
+        this.publish({ event: 'shipment:status_changed', organizationId: result.shipment.organizationId, shipmentId: id });
       }
       return result.shipment;
     } catch (error) {
@@ -107,7 +109,7 @@ export class ShipmentsService {
     }
   }
 
-  async list(organizationId: string, filter: ListShipments) {
+  async list(organizationId: string | null, filter: ListShipments) {
     return this.db.transaction(async (trx) => {
       const { rows, total } = await repository.listShipments(trx, organizationId, filter);
       return { shipments: rows.map(shipmentDto), pagination: {
@@ -116,7 +118,7 @@ export class ShipmentsService {
     }, { isolationLevel: 'repeatable read', readOnly: true });
   }
 
-  async events(organizationId: string, id: string, filter: ListEvents) {
+  async events(organizationId: string | null, id: string, filter: ListEvents) {
     return this.db.transaction(async (trx) => {
       if (!await repository.findShipment(trx, organizationId, id)) throw new AppError('NOT_FOUND');
       const { rows, total } = await repository.listEvents(trx, id, filter);

@@ -4,7 +4,7 @@ Both endpoints require `Authorization: Bearer <access token>` and return `Cache-
 
 | Method | Endpoint | Roles | Result |
 | --- | --- | --- | --- |
-| POST | `/api/v1/carriers` | admin, dispatcher | 201 with `{ data: { carrier } }` |
+| POST | `/api/v1/carriers` | super_admin, admin, dispatcher | 201 with `{ data: { carrier } }` |
 | GET | `/api/v1/carriers` | all authenticated roles | 200 with `{ data: { carriers, pagination } }` |
 
 ## Create
@@ -19,7 +19,7 @@ Both endpoints require `Authorization: Bearer <access token>` and return `Cache-
 Both fields are required. Name is trimmed and must contain 1–255 characters; duplicate names
 are allowed. Each carrier supports one transport mode, `ROAD` or `AIR` (uppercase).
 The organization is assigned from the authenticated user. Creating shared carriers or choosing
-an organization through this API is not allowed, including for administrators. Unknown fields
+an organization through this API is not allowed, including for company administrators. Unknown fields
 such as `id` and `organizationId` return 400. Customers cannot create carriers (403).
 
 Responses contain `id`, `organizationId`, `name`, `transportMode`, `createdAt` and `updatedAt`.
@@ -40,3 +40,10 @@ Lists use an organization-scoped Redis cache with a default 300-second TTL. Succ
 invalidates all carrier pages/filters for that organization; authentication still runs on hits.
 See `CACHE.md` for configuration, consistency and failure behavior.
 This step does not add carrier updates, deletion or shipment-leg assignment.
+
+## Global administrator exception
+
+The tenant rules above apply to `admin`, `dispatcher` and `customer`. `super_admin` can
+access resources across organizations. Collection reads/creation for shipments, carriers and
+locations support explicit organization selection for that role. Shipment/leg references
+must still be shared or belong to the shipment owner. See `USERS.md` for the full policy.

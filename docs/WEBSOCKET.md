@@ -61,9 +61,11 @@ Commands require acknowledgement callbacks; commands without callbacks are ignor
 Unknown fields are rejected. UUIDs are normalized to lowercase. Clients cannot supply
 an organization, role, arbitrary room name or mutation through this protocol.
 
-All three authenticated roles can subscribe to shipments owned by their current
+Company-scoped roles can subscribe to shipments owned by their current
 organization. Missing and foreign shipments return the same `NOT_FOUND` error, including
-for administrators. A successful reply is `{ ok: true, data: { shipmentId } }`.
+for company administrators. Global `super_admin` users may subscribe across organizations;
+missing shipments still return `NOT_FOUND`. The current database role is rechecked before
+each delivery, so demotion removes access to foreign shipments. A successful reply is `{ ok: true, data: { shipmentId } }`.
 A failed reply is `{ ok: false, error: { code, message } }`. Errors use safe messages from
 the application's existing error definitions. Database failures fail closed and disconnect
 the client; database details and tokens are not included in responses or logs.

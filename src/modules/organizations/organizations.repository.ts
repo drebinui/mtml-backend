@@ -1,6 +1,10 @@
 import type { Knex } from 'knex';
 
 export class OrganizationsRepository {
+  async lock(trx: Knex.Transaction, id: string): Promise<boolean> {
+    return Boolean(await trx('organizations').where({ id }).forKeyShare().first('id'));
+  }
+
   async lockForBootstrap(trx: Knex.Transaction): Promise<void> {
     await trx.raw('LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE');
   }

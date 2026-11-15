@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AppError, errorDefinitions } from '../errors/app-error';
 import type { AuthService } from '../modules/auth/auth.service';
 import type { PublishShipmentUpdate, ShipmentUpdate } from '../modules/shipments/shipment-updates';
+import { organizationScope, type OrganizationScope } from '../modules/auth/organization-access';
 
 const subscription = z.object({ shipmentId: z.uuid().transform((id) => id.toLowerCase()) }).strict();
 const credentials = z.object({ accessToken: z.string().min(1).max(4096) }).strict();
@@ -32,7 +33,7 @@ interface Session {
 
 export function createShipmentSockets(options: {
   auth: Pick<AuthService, 'authenticate'>;
-  hasShipment: (organizationId: string, shipmentId: string) => Promise<boolean>;
+  hasShipment: (organizationId: OrganizationScope, shipmentId: string) => Promise<boolean>;
   logger: Logger;
 }) {
   let closing = false;
@@ -106,7 +107,7 @@ export function createShipmentSockets(options: {
           const user = await authenticate(socket);
           const { shipmentId } = subscription.parse(payload);
           if (action === 'subscribe') {
-            if (!await options.hasShipment(user.organizationId, shipmentId)) throw new AppError('NOT_FOUND');
+            if (!await options.hasShipment(organizationScope(user), shipmentId)) throw new AppError('NOT_FOUND');
             if (socket.rooms.size >= 101 && !socket.rooms.has(room(shipmentId))) {
               throw new AppError('TOO_MANY_REQUESTS');
             }
@@ -141,8 +142,8 @@ export function createShipmentSockets(options: {
       enqueue(socket, async () => {
         if (!socket.rooms.has(room(update.shipmentId))) return;
         const user = await authenticate(socket);
-        if (user.organizationId !== update.organizationId
-          || !await options.hasShipment(user.organizationId, update.shipmentId)) {
+        if ((user.role !== 'super_admin' && user.organizationId !== update.organizationId)
+          || !await options.hasShipment(organizationScope(user), update.shipmentId)) {
           await socket.leave(room(update.shipmentId));
           return;
         }

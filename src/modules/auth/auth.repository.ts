@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import type { UserRole } from './roles';
 
 export interface AuthUser {
   id: string;
@@ -7,7 +8,7 @@ export interface AuthUser {
   password_hash: string;
   first_name: string;
   last_name: string;
-  role: 'admin' | 'dispatcher' | 'customer';
+  role: UserRole;
 }
 
 export async function findUserByEmail(db: Knex, email: string): Promise<AuthUser | undefined> {

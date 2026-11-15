@@ -8,13 +8,14 @@ import {
   lockRefreshToken, revokeFamily, revokeToken, saveRefreshToken,
 } from './auth.repository';
 import { verifyPassword } from './password';
+import { userRole } from './roles';
 
 export const accessTokenLifetimeSeconds = 15 * 60;
 export const refreshTokenLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 const dummyHash = `scrypt$131072$8$1$${'0'.repeat(32)}$${'0'.repeat(128)}`;
 const accessClaims = z.object({
   sub: z.uuid(), sid: z.uuid(), organizationId: z.uuid(),
-  role: z.enum(['admin', 'dispatcher', 'customer']), token_use: z.literal('access'),
+  role: userRole, token_use: z.literal('access'),
   exp: z.number(), iat: z.number(), jti: z.uuid(),
 });
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');

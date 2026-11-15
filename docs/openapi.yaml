@@ -2,7 +2,10 @@ openapi: 3.1.0
 info:
   title: MTMS API
   version: 1.0.0
-  description: Authentication contract for the current incremental implementation.
+  description: >-
+    MTMS HTTP contract. super_admin has global organization access; admin is a company
+    administrator. Dispatcher/customer and company admin access remain organization-scoped.
+    Current database roles and active sessions are checked on every authenticated request.
 servers:
   - url: /api/v1
 paths:
@@ -121,6 +124,90 @@ paths:
           $ref: '#/paths/~1auth~1login/post/responses/415'
         '500':
           $ref: '#/paths/~1auth~1login/post/responses/500'
+  /users:
+    post:
+      operationId: createUser
+      summary: Create a user as a company or global administrator
+      description: >-
+        Company admin creates only within their organization and cannot assign super_admin.
+        Global super_admin may select any organization and assign any role. Omitted organizationId
+        defaults to the actor's associated organization. Passwords are preserved and hashed with
+        scrypt. Email is trimmed/lowercased and globally unique without case sensitivity.
+        Responses and logs never include passwords or password hashes. Response is not cacheable.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUser' }
+      responses:
+        '201':
+          description: Created user; Cache-Control is no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [user]
+                    properties:
+                      user: { $ref: '#/components/schemas/ManagedUser' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listUsers
+      summary: List users visible to a company or global administrator
+      description: >-
+        Company admin sees only their company's users and totals. Global super_admin sees every
+        organization by default. All filters combine. Unknown/repeated query parameters return 400.
+        Rows and total use one repeatable-read snapshot; ordering is createdAt DESC, id DESC.
+        Response is not cacheable and never contains password hashes.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: organizationId
+          in: query
+          description: Global administrators may select any organization; company admins may select only their own.
+          schema: { type: string, format: uuid }
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/UserRole' }
+        - name: email
+          in: query
+          description: Exact, case-insensitive email filter; trimmed/lowercased.
+          schema: { type: string, format: email, maxLength: 254 }
+      responses:
+        '200':
+          description: Authorized users and pagination; Cache-Control is no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [users, pagination]
+                    properties:
+                      users:
+                        type: array
+                        items: { $ref: '#/components/schemas/ManagedUser' }
+                      pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /users/me:
     get:
       operationId: getCurrentUser
@@ -157,8 +244,8 @@ paths:
       operationId: createShipment
       summary: Create a draft shipment in the current organization
       description: >-
-        Requires admin or dispatcher. Locations must be shared or owned by the current
-        organization. Organization, creator and DRAFT status are assigned by the server.
+        Requires super_admin, admin or dispatcher. Locations must be shared or owned by the current
+        organization. super_admin may select organizationId; creator and DRAFT status are server-assigned.
         The shipment and its creation event are saved atomically.
       security: [{ bearerAuth: [] }]
       requestBody:
@@ -186,10 +273,12 @@ paths:
       operationId: listShipments
       summary: List shipments in the current organization
       description: >-
+        Global super_admin sees all organizations by default and may select organizationId.
         Available to all authenticated roles. Ordered by createdAt DESC, id DESC.
         Status and reference filters are combined; reference matching is exact and case-sensitive.
       security: [{ bearerAuth: [] }]
       parameters:
+        - $ref: '#/components/parameters/OrganizationSelection'
         - name: page
           in: query
           schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
@@ -233,7 +322,7 @@ paths:
     get:
       operationId: getShipment
       summary: Get a shipment in the current organization
-      description: Foreign and missing shipments both return 404, including for administrators.
+      description: Foreign and missing shipments return 404 for company roles; super_admin may access foreign shipments.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -254,7 +343,7 @@ paths:
       operationId: updateShipment
       summary: Partially update a shipment in the current organization
       description: >-
-        Requires admin or dispatcher. Omitted fields are preserved. Status transitions are
+        Requires super_admin, admin or dispatcher. Omitted fields are preserved. Status transitions are
         DRAFT to PLANNED to IN_PROGRESS to COMPLETED; cancellation is allowed from a non-terminal
         status. Completion requires at least one non-cancelled leg and all such legs completed.
         Status events are saved atomically. Repeating the current status adds no duplicate event.
@@ -290,9 +379,9 @@ paths:
       operationId: createLocation
       summary: Create a location in the current organization
       description: >-
-        Requires admin or dispatcher. Country and IATA codes are trimmed and uppercased.
+        Requires super_admin, admin or dispatcher. Country and IATA codes are trimmed and uppercased.
         Non-null IATA codes are allowed only for airports and must be unique within the
-        organization. Client-supplied organization IDs and shared locations are not allowed.
+        organization. Only super_admin may select organizationId; shared creation is not supported.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -317,16 +406,19 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
     get:
       operationId: listLocations
       summary: List shared locations and locations of the current organization
       description: >-
+        Global super_admin sees all organizations by default and may select organizationId.
         Available to all authenticated roles. Filters are combined with tenant visibility.
         Ordered by createdAt DESC, id DESC. Country and IATA codes are normalized to uppercase;
         city matches exactly without case sensitivity.
       security: [{ bearerAuth: [] }]
       parameters:
+        - $ref: '#/components/parameters/OrganizationSelection'
         - name: page
           in: query
           schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
@@ -377,7 +469,7 @@ paths:
       operationId: createCarrier
       summary: Create a carrier in the current organization
       description: >-
-        Requires admin or dispatcher. Each carrier supports one transport mode. Name is
+        Requires super_admin, admin or dispatcher. Each carrier supports one transport mode. Name is
         trimmed; duplicate names are allowed. Organization is assigned by the server.
         Shared carriers cannot be created through this endpoint.
       security: [{ bearerAuth: [] }]
@@ -403,15 +495,18 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
     get:
       operationId: listCarriers
       summary: List shared carriers and carriers of the current organization
       description: >-
+        Global super_admin sees all organizations by default and may select organizationId.
         Available to all authenticated roles. The transport filter applies to both shared
         and owned carriers. Ordered by createdAt DESC, id DESC. Responses are not cacheable.
       security: [{ bearerAuth: [] }]
       parameters:
+        - $ref: '#/components/parameters/OrganizationSelection'
         - name: page
           in: query
           schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
@@ -458,7 +553,7 @@ paths:
       operationId: createShipmentLeg
       summary: Add a pending leg to a shipment in the current organization
       description: >-
-        Requires admin or dispatcher. Locations and optional carrier must be shared or owned
+        Requires super_admin, admin or dispatcher. Locations and optional carrier must be shared or owned
         by this organization. Carrier mode must match the leg. The leg and its LEG_CREATED
         event are saved atomically. Sequence must be positive and unique within the shipment.
         In PLANNED or IN_PROGRESS, insertion must preserve the complete non-cancelled route's
@@ -611,7 +706,7 @@ paths:
       operationId: updateShipmentLeg
       summary: Partially update a leg in the current organization
       description: >-
-        Requires admin or dispatcher. Validates the merged state, including dates and carrier
+        Requires super_admin, admin or dispatcher. Validates the merged state, including dates and carrier
         mode. Transitions are PENDING to READY to IN_PROGRESS to COMPLETED, with cancellation
         from any non-terminal state. Completed or cancelled parent shipments reject changes.
         Status and carrier events are generated by the server and saved atomically with the leg.
@@ -641,7 +736,7 @@ paths:
       operationId: recordLegEvent
       summary: Execute a leg status or carrier command and record its event
       description: >-
-        Requires admin or dispatcher. Uses the same validation, locking and transaction logic
+        Requires super_admin, admin or dispatcher. Uses the same validation, locking and transaction logic
         as PATCH. Supports only LEG_STATUS_CHANGED and CARRIER_ASSIGNED. The server derives
         actor, parent IDs, timestamp and from/to metadata. An unchanged command returns 422.
       security: [{ bearerAuth: [] }]
@@ -676,6 +771,12 @@ paths:
         '422': { $ref: '#/components/responses/BusinessRuleViolation' }
         '500': { $ref: '#/components/responses/InternalError' }
 components:
+  parameters:
+    OrganizationSelection:
+      name: organizationId
+      in: query
+      description: Only super_admin may select an organization; omission gives a global list for that role.
+      schema: { type: string, format: uuid }
   responses:
     BusinessRuleViolation:
       description: Invalid transition, incomplete shipment, invalid route, closed parent, date order or carrier mode mismatch.
@@ -703,7 +804,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
     Conflict:
-      description: Duplicate shipment reference, airport IATA code or leg sequence within its scope.
+      description: Duplicate user email globally, or shipment reference, airport IATA code or leg sequence within its scope.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -881,6 +982,10 @@ components:
       additionalProperties: false
       required: [name, transportMode]
       properties:
+        organizationId:
+          type: string
+          format: uuid
+          description: Only super_admin may select the owner; omission uses the actor's associated organization.
         name: { type: string, minLength: 1, maxLength: 255 }
         transportMode: { $ref: '#/components/schemas/TransportMode' }
     Carrier:
@@ -901,6 +1006,10 @@ components:
       additionalProperties: false
       required: [name, type, countryCode, latitude, longitude]
       properties:
+        organizationId:
+          type: string
+          format: uuid
+          description: Only super_admin may select the owner; omission uses the actor's associated organization.
         name: { type: string, minLength: 1, maxLength: 255 }
         type: { $ref: '#/components/schemas/LocationType' }
         countryCode: { type: string, pattern: '^[A-Za-z]{2}$' }
@@ -934,6 +1043,10 @@ components:
       additionalProperties: false
       required: [referenceNumber, originLocationId, destinationLocationId]
       properties:
+        organizationId:
+          type: string
+          format: uuid
+          description: Only super_admin may select the owner; omission uses the actor's associated organization.
         referenceNumber: { type: string, minLength: 1, maxLength: 100 }
         originLocationId: { type: string, format: uuid }
         destinationLocationId: { type: string, format: uuid }
@@ -961,6 +1074,40 @@ components:
           required: [shipment]
           properties:
             shipment: { $ref: '#/components/schemas/Shipment' }
+    UserRole:
+      type: string
+      enum: [super_admin, admin, dispatcher, customer]
+    CreateUser:
+      type: object
+      additionalProperties: false
+      required: [email, password, firstName, lastName, role]
+      properties:
+        organizationId:
+          type: string
+          format: uuid
+          description: Defaults to the actor's organization; company admin may specify only their own.
+        email: { type: string, format: email, maxLength: 254 }
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 8
+          maxLength: 128
+          description: At least one non-whitespace character; whitespace is preserved exactly.
+        firstName: { type: string, minLength: 1, maxLength: 100 }
+        lastName: { type: string, minLength: 1, maxLength: 100 }
+        role:
+          allOf:
+            - $ref: '#/components/schemas/UserRole'
+          description: Only super_admin may assign super_admin; company admin may assign admin, dispatcher or customer.
+    ManagedUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          required: [createdAt, updatedAt]
+          properties:
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
     User:
       type: object
       required: [id, organizationId, email, firstName, lastName, role]
@@ -970,7 +1117,7 @@ components:
         email: { type: string, format: email }
         firstName: { type: string }
         lastName: { type: string }
-        role: { type: string, enum: [admin, dispatcher, customer] }
+        role: { $ref: '#/components/schemas/UserRole' }
     ErrorResponse:
       type: object
       required: [error]

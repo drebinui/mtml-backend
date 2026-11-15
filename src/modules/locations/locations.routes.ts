@@ -1,3 +1,4 @@
+import { organizationInput, organizationScope } from '../auth/organization-access';
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate';
 import { requireRoles } from '../../middleware/require-roles';
@@ -15,14 +16,16 @@ export function locationsRoutes(auth: AuthService, service: LocationsService) {
     next();
   });
 
-  router.post('/', requireRoles('admin', 'dispatcher'), async (req, res) => {
+  router.post('/', requireRoles('super_admin', 'admin', 'dispatcher'), async (req, res) => {
     const user = res.locals.user as CurrentUser;
-    const location = await service.create(user.organizationId, createLocationSchema.parse(req.body));
+    const selected = organizationInput(user, req.body);
+    const location = await service.create(selected.organizationId ?? user.organizationId, createLocationSchema.parse(selected.data));
     res.status(201).json({ data: { location } });
   });
   router.get('/', async (req, res) => {
     const user = res.locals.user as CurrentUser;
-    const result = await service.list(user.organizationId, listLocationsSchema.parse(req.query));
+    const selected = organizationInput(user, req.query);
+    const result = await service.list(selected.organizationId ?? organizationScope(user), listLocationsSchema.parse(selected.data));
     res.json({ data: result });
   });
   return router;

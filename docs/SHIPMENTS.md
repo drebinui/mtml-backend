@@ -1,15 +1,16 @@
 # Shipments
 
 All endpoints require `Authorization: Bearer <access token>` and return `Cache-Control: no-store`.
-Organization and creator IDs come from the authenticated user. All roles, including admin,
-are limited to their organization; foreign resources return the same 404 as missing resources.
+Creator IDs come from the authenticated user. Company roles, including `admin`, are limited
+to their organization; foreign resources return the same 404 as missing resources. `super_admin`
+can access every company and select an organization when creating or listing shipments.
 
 | Method | Endpoint | Roles | Result |
 | --- | --- | --- | --- |
-| POST | `/api/v1/shipments` | admin, dispatcher | 201 with `{ data: { shipment } }` and a Location header |
-| GET | `/api/v1/shipments` | admin, dispatcher, customer | 200 with `{ data: { shipments, pagination } }` |
-| GET | `/api/v1/shipments/:id` | admin, dispatcher, customer | 200 with `{ data: { shipment } }` |
-| PATCH | `/api/v1/shipments/:id` | admin, dispatcher | 200 with `{ data: { shipment } }` |
+| POST | `/api/v1/shipments` | super_admin, admin, dispatcher | 201 with `{ data: { shipment } }` and a Location header |
+| GET | `/api/v1/shipments` | all authenticated roles | 200 with `{ data: { shipments, pagination } }` |
+| GET | `/api/v1/shipments/:id` | all authenticated roles | 200 with `{ data: { shipment } }` |
+| PATCH | `/api/v1/shipments/:id` | super_admin, admin, dispatcher | 200 with `{ data: { shipment } }` |
 | GET | `/api/v1/shipments/:id/events` | all authenticated roles | 200 with `{ data: { events, pagination } }` |
 
 ## Create
@@ -33,7 +34,7 @@ to prevent changes before creation commits. Create and list points through `/api
 Reference numbers are trimmed, contain 1–100 characters and are unique within the organization
 (case-sensitive); duplicates return 409. Description is optional or null, trimmed when present,
 and limited to 10,000 characters. Unknown fields are rejected with 400, including client-supplied
-`organizationId`, `createdBy` and `status`. New shipments always have status `DRAFT`.
+`createdBy` and `status`. Only `super_admin` may supply `organizationId` on creation. New shipments always have status `DRAFT`.
 
 The shipment and its `SHIPMENT_CREATED` event are saved in one transaction. If either write fails,
 both are rolled back. Responses use camelCase fields and UTC ISO timestamps. Shipment fields are
@@ -109,3 +110,10 @@ and carrier changes, not every metadata edit.
 Create and list transportation legs through `/api/v1/shipments/:shipmentId/legs`
 (see `SHIPMENT-LEGS.md`). Caching and WebSocket events are not implemented yet.
 The OpenAPI contract is in `openapi.yaml`.
+
+## Global administrator exception
+
+The tenant rules above apply to `admin`, `dispatcher` and `customer`. `super_admin` can
+access resources across organizations. Collection reads/creation for shipments, carriers and
+locations support explicit organization selection for that role. Shipment/leg references
+must still be shared or belong to the shipment owner. See `USERS.md` for the full policy.

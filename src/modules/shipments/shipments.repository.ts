@@ -63,12 +63,16 @@ export async function recordShipmentCreated(db: Knex, shipmentId: string, userId
   });
 }
 
-export async function findShipment(db: Knex, organizationId: string, id: string) {
-  return db<Shipment>('shipments').where({ organization_id: organizationId, id }).first();
+export async function findShipment(db: Knex, organizationId: string | null, id: string) {
+  const query = db<Shipment>('shipments').where({ id });
+  if (organizationId !== null) query.where({ organization_id: organizationId });
+  return query.first();
 }
 
-export async function lockShipment(trx: Knex.Transaction, organizationId: string, id: string) {
-  return trx<Shipment>('shipments').where({ organization_id: organizationId, id }).forUpdate().first();
+export async function lockShipment(trx: Knex.Transaction, organizationId: string | null, id: string) {
+  const query = trx<Shipment>('shipments').where({ id });
+  if (organizationId !== null) query.where({ organization_id: organizationId });
+  return query.forUpdate().first();
 }
 
 export async function updateShipment(db: Knex, id: string, data: Pick<Shipment,
@@ -89,8 +93,9 @@ export async function routeLegs(db: Knex, shipmentId: string): Promise<RouteLeg[
     );
 }
 
-export async function listShipments(db: Knex, organizationId: string, filter: ListShipments) {
-  const query = db<Shipment>('shipments').where({ organization_id: organizationId });
+export async function listShipments(db: Knex, organizationId: string | null, filter: ListShipments) {
+  const query = db<Shipment>('shipments');
+  if (organizationId !== null) query.where({ organization_id: organizationId });
   if (filter.status) query.where({ status: filter.status });
   if (filter.referenceNumber) query.where({ reference_number: filter.referenceNumber });
 

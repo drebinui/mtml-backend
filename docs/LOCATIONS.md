@@ -4,11 +4,11 @@ Both endpoints require `Authorization: Bearer <access token>` and return `Cache-
 
 | Method | Endpoint | Roles | Result |
 | --- | --- | --- | --- |
-| POST | `/api/v1/locations` | admin, dispatcher | 201 with `{ data: { location } }` |
+| POST | `/api/v1/locations` | super_admin, admin, dispatcher | 201 with `{ data: { location } }` |
 | GET | `/api/v1/locations` | all authenticated roles | 200 with `{ data: { locations, pagination } }` |
 
 New locations always belong to the authenticated user's organization. Lists include only shared
-locations (`organizationId: null`) and locations of that organization, including for administrators.
+locations (`organizationId: null`) and locations of that organization, including for company administrators.
 Creating shared locations or choosing an organization through this API is not allowed.
 
 ## Create
@@ -54,3 +54,10 @@ See `CACHE.md` for configuration, consistency and failure behavior.
 Create two locations, copy their `data.location.id` values and use them as `originLocationId`
 and `destinationLocationId` in `POST /api/v1/shipments` (see `SHIPMENTS.md`). No direct database
 inserts are needed for this workflow. This step does not add location updates or deletion.
+
+## Global administrator exception
+
+The tenant rules above apply to `admin`, `dispatcher` and `customer`. `super_admin` can
+access resources across organizations. Collection reads/creation for shipments, carriers and
+locations support explicit organization selection for that role. Shipment/leg references
+must still be shared or belong to the shipment owner. See `USERS.md` for the full policy.
