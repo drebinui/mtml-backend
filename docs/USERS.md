@@ -45,8 +45,10 @@ Responses use 201 with `{ data: { user } }`. The public user has `id`, `organiza
 Password hashes and submitted passwords are not returned or logged.
 
 Users can log in immediately using the existing login endpoint. There is no invitation,
-email delivery, forced first-login password change or public registration in this increment.
+email delivery or forced first-login password change in this increment.
 The administrator must communicate the initial password securely outside this API.
+Public `/auth/signup` creates a new company and its first `admin` only; it cannot register
+users in an existing company or select a role. See `AUTH.md` for that separate flow.
 
 ## List users
 

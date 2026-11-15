@@ -7,8 +7,11 @@ import {
   type AuthUser, findUserByEmail, findUserById, hasActiveSession,
   lockRefreshToken, revokeFamily, revokeToken, saveRefreshToken,
 } from './auth.repository';
-import { verifyPassword } from './password';
+import { hashPassword, verifyPassword } from './password';
 import { userRole } from './roles';
+import type { SignupInput } from './signup.schema';
+import { OrganizationsRepository } from '../organizations/organizations.repository';
+import { UsersRepository } from '../users/users.repository';
 
 export const accessTokenLifetimeSeconds = 15 * 60;
 export const refreshTokenLifetimeMs = 7 * 24 * 60 * 60 * 1000;
@@ -20,7 +23,7 @@ const accessClaims = z.object({
 });
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-function publicUser(user: AuthUser) {
+function publicUser(user: Omit<AuthUser, 'password_hash'>) {
   return {
     id: user.id, organizationId: user.organization_id, email: user.email,
     firstName: user.first_name, lastName: user.last_name, role: user.role,
@@ -29,6 +32,8 @@ function publicUser(user: AuthUser) {
 
 export class AuthService {
   private readonly secret: string;
+  private readonly organizations = new OrganizationsRepository();
+  private readonly users = new UsersRepository();
 
   constructor(private readonly db: Knex, secret: string | undefined) {
     if (!secret || secret.trim().length < 32) {
@@ -44,6 +49,26 @@ export class AuthService {
     if (!user || !valid) throw new AppError('UNAUTHENTICATED');
 
     return this.issueTokens(this.db, user, randomUUID());
+  }
+
+  async signup(input: SignupInput) {
+    const passwordHash = await hashPassword(input.password);
+    try {
+      return await this.db.transaction(async (trx) => {
+        const organization = await this.organizations.create(trx, input.organizationName);
+        const user = await this.users.insert(trx, {
+          organization_id: organization.id, email: input.email, password_hash: passwordHash,
+          first_name: input.firstName, last_name: input.lastName, role: 'admin',
+        });
+        const session = await this.issueTokens(trx, user, randomUUID());
+        return { ...session, organization: { id: organization.id, name: organization.name,
+          createdAt: organization.created_at.toISOString(), updatedAt: organization.updated_at.toISOString() } };
+      });
+    } catch (error) {
+      const failure = error as { code?: string; constraint?: string } | null;
+      if (failure?.code === '23505' && failure.constraint === 'users_email_lower_unique') throw new AppError('CONFLICT');
+      throw error;
+    }
   }
 
   async refresh(refreshToken: string) {
@@ -88,7 +113,7 @@ export class AuthService {
     return publicUser(user);
   }
 
-  private async issueTokens(db: Knex, user: AuthUser, familyId: string) {
+  private async issueTokens(db: Knex, user: Omit<AuthUser, 'password_hash'>, familyId: string) {
     const accessToken = jwt.sign({
       organizationId: user.organization_id, role: user.role, sid: familyId, token_use: 'access',
     }, this.secret, {

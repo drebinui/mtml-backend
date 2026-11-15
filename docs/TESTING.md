@@ -108,3 +108,11 @@ shipment/leg/reference access and publication/cache invalidation for the actual 
 Socket.IO tests cover cross-company global subscriptions and loss of access after demotion.
 The foundation migration suite includes the global-role migration; bootstrap tests cover explicit
 global creation without changing the default company administrator role.
+
+## Company signup
+
+`signup.test.ts` verifies the public HTTP contract, strict input and fixed-role rules, JSON and
+browser guards, cookie flags, independent signup rate limiting and safe failures without databases.
+With `TEST_DATABASE_URL`, `signup-database.test.ts` verifies company/admin/session creation,
+password and token hashing, login/refresh/logout, company isolation, duplicate-email races and
+rollback after organization, user or session persistence fails. Signup uses the existing schema.

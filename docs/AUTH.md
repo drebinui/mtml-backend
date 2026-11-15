@@ -3,7 +3,81 @@
 Password hashing, local administrator bootstrap and `POST /api/v1/auth/login` are implemented.
 The first client is a browser: access tokens are returned in JSON, and opaque refresh tokens
 are sent through an HttpOnly cookie. Only their SHA-256 hashes are stored in PostgreSQL.
-Refresh rotation, logout and `/users/me` are implemented. Public registration is not available.
+Refresh rotation, logout and `/users/me` are implemented. Public signup creates a new
+company and its first company administrator; other roles are provisioned through `/users`.
+
+## Company administrator signup
+
+POST `/api/v1/auth/signup` is public and does not require an existing administrator token.
+The only self-registration outcome is a new company with a company administrator (`admin`).
+It cannot create `super_admin`, `dispatcher` or `customer` accounts or join an existing company.
+Send `Content-Type: application/json`:
+
+```json
+{
+  "organizationName": "Example Logistics",
+  "email": "admin@example.com",
+  "password": "your strong initial password",
+  "firstName": "Alex",
+  "lastName": "Smith"
+}
+```
+
+All five fields are required. Company names are trimmed and contain 1–255 characters;
+first/last names are trimmed and contain 1–100 characters. Email is trimmed/lowercased,
+validated and globally unique without case sensitivity (maximum 254 characters).
+Passwords use the same 8–128 character, non-whitespace and scrypt rules as user creation;
+password whitespace is preserved. Unknown fields, including `role`, `organizationId`, IDs
+and password hashes, return 400. Even an explicit `role: "admin"` is not part of this input.
+The server assigns both the new organization ID and the literal role `admin`.
+
+The company, administrator and refresh session are saved in one PostgreSQL transaction.
+Failure at any stage rolls back all three, including concurrent duplicate-email conflicts.
+An existing email returns 409 without leaving a company or issuing cookies. Organization
+names are not unique: using an existing name creates a separate company with a new UUID,
+never access to the existing company's resources. No migration is needed for signup.
+
+Success returns 201 and the normal login session response plus `data.organization`:
+
+```json
+{
+  "data": {
+    "accessToken": "<access JWT>",
+    "tokenType": "Bearer",
+    "expiresIn": 900,
+    "user": {
+      "id": "<user UUID>",
+      "organizationId": "<new company UUID>",
+      "email": "admin@example.com",
+      "firstName": "Alex",
+      "lastName": "Smith",
+      "role": "admin"
+    },
+    "organization": {
+      "id": "<new company UUID>",
+      "name": "Example Logistics",
+      "createdAt": "2026-11-15T00:00:00.000Z",
+      "updatedAt": "2026-11-15T00:00:00.000Z"
+    }
+  }
+}
+```
+
+The HttpOnly refresh cookie uses the same flags and seven-day lifetime as login, with
+Secure in DEV/PROD. Responses use `Cache-Control: no-store`; credentials are not logged.
+The issued session supports `/users/me`, refresh, logout and Socket.IO authentication.
+The new admin can manage their own company's users through `/api/v1/users` but cannot
+create global administrators or access other organizations.
+
+Signup has a separate limit of five attempts per IP per minute, including invalid payloads,
+duplicates and successful registrations. Further requests return 429 with `Retry-After`.
+Like the login limiter, it is in memory per process, resets on restart and uses the direct
+peer IP because proxy trust is not enabled. Form input returns 415 and cross-site fetch
+metadata returns 403, following the existing same-origin authentication policy.
+
+This increment does not add email verification, company identity verification or invitations.
+LOCAL bootstrap remains a separate empty-database provisioning command; signup works after
+other companies/users already exist and can never provision the global role.
 
 Login code is organized in three files: `auth.routes.ts` handles HTTP and input validation,
 `auth.service.ts` manages sessions, and `auth.repository.ts` queries PostgreSQL.

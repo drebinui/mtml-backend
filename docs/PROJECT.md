@@ -318,6 +318,7 @@ Base prefix:
 | Method | Endpoint | Purpose |
 |---|---|---|
 | POST | `/auth/login` | Authenticate |
+| POST | `/auth/signup` | Register a new company and its first company administrator |
 | POST | `/auth/refresh` | Refresh access token |
 | POST | `/auth/logout` | Revoke session |
 | GET | `/users/me` | Current user |
@@ -751,7 +752,7 @@ The repository includes the following implemented components:
 | Lifecycle | Dependency checks, bounded startup/shutdown, `/health` and `/ready` |
 | Infrastructure | Local PostgreSQL 18 and Redis 8 Compose services, Knex pool, Redis client and a multi-stage Node.js 24 Dockerfile |
 | Database | Eleven migrations covering organizations, users, reference data, shipments, legs, history, tracking, notifications and refresh tokens |
-| Authentication | scrypt passwords, local administrator bootstrap, login, JWTs, refresh rotation/reuse detection, logout and `/users/me` |
+| Authentication | Company-admin signup with atomic company/session creation, scrypt passwords, local bootstrap, login, JWTs, refresh rotation/reuse detection, logout and `/users/me` |
 | Authorization | Global super_admin, company-scoped admin/dispatcher/customer, current database roles and safe foreign-resource errors |
 | Users | Admin-only creation/listing, password hashing, company isolation, global organization/role/email filters and pagination |
 | Logistics | Carrier/location list and create APIs; shipment/leg list, create, details and update APIs; carrier assignment and event history |
@@ -762,8 +763,9 @@ The repository includes the following implemented components:
 | CI | GitHub Actions checks and application/Docker builds on push to `main` |
 | Contracts | OpenAPI for implemented HTTP endpoints and focused documentation under `docs/` |
 
-User creation/listing is implemented; organization management, user updates/deletion and public
-registration are not. Initial administrator bootstrap is LOCAL-only and can explicitly create a
+User creation/listing and public signup for a new company's `admin` are implemented. General
+organization management and user updates/deletion are not. Signup cannot choose a role or join
+an existing company. Initial administrator bootstrap is LOCAL-only and can explicitly create a
 `super_admin` in an empty database. Existing company administrators are never promoted automatically.
 Caching for shipments/external providers, external provider clients, tracking APIs, notification
 APIs, image publication and remote deployments remain unimplemented. Hosting has not been selected.

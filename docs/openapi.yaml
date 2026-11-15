@@ -9,6 +9,53 @@ info:
 servers:
   - url: /api/v1
 paths:
+  /auth/signup:
+    post:
+      operationId: signup
+      summary: Register a new company and its first company administrator
+      description: >-
+        Public self-registration. Always creates a new organization and role admin; clients
+        cannot choose a role or an existing organization. The company, user and refresh session
+        commit atomically. Email is globally unique without case sensitivity; duplicate emails
+        return 409 without leaving a company or issuing cookies. Company names need not be unique.
+        Returns a session like login plus the created company. Limited to five attempts per IP
+        per minute per process, separately from login. Requires same-origin JSON browser requests.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignupInput' }
+      responses:
+        '201':
+          description: Company, company administrator and session created; response must not be cached.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/responses/SessionResponse/headers/Set-Cookie'
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignupResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/paths/~1auth~1login/post/responses/403' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/paths/~1auth~1login/post/responses/413' }
+        '415': { $ref: '#/paths/~1auth~1login/post/responses/415' }
+        '429':
+          description: Five signup attempts per IP per minute exceeded.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Seconds until another attempt may be made.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500':
+          description: Registration failed; company, user and session were rolled back, with no cookie issued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /auth/login:
     post:
       operationId: login
@@ -853,6 +900,48 @@ components:
           schema: { type: object }
           example: {}
   schemas:
+    SignupInput:
+      type: object
+      additionalProperties: false
+      required: [organizationName, email, password, firstName, lastName]
+      properties:
+        organizationName: { type: string, minLength: 1, maxLength: 255 }
+        email: { type: string, format: email, maxLength: 254 }
+        password:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 8
+          maxLength: 128
+          description: At least one non-whitespace character; whitespace is preserved exactly.
+        firstName: { type: string, minLength: 1, maxLength: 100 }
+        lastName: { type: string, minLength: 1, maxLength: 100 }
+    SignupOrganization:
+      type: object
+      required: [id, name, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SignupResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [accessToken, tokenType, expiresIn, user, organization]
+          properties:
+            accessToken: { type: string }
+            tokenType: { type: string, const: Bearer }
+            expiresIn: { type: integer, const: 900 }
+            user:
+              allOf:
+                - $ref: '#/components/schemas/User'
+                - type: object
+                  properties:
+                    role: { type: string, const: admin }
+            organization: { $ref: '#/components/schemas/SignupOrganization' }
     Pagination:
       type: object
       required: [page, pageSize, total, totalPages]

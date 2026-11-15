@@ -176,6 +176,10 @@ Initial roles:
 has global scope and may create other global administrators. Keep company isolation for
 all other roles and derive permissions from the current database role.
 
+Public signup creates only a new organization and its first company `admin`, atomically with
+the session. Do not accept client-selected roles or existing organization IDs in signup.
+Other users are created through the authenticated user-management API.
+
 Never trust an organization ID supplied by a client without checking authorization.
 
 Store passwords using a secure password hashing algorithm.
