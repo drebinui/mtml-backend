@@ -37,6 +37,9 @@ was never installed. Storage Box is not required by these scripts.
 bash ops/backup/backup-to-mac.sh
 ```
 
+If the private key cannot be read, the script prints its path and exits before connecting.
+Select the actual private key with `MTMS_SSH_KEY` as shown below; never use the `.pub` file.
+
 The script defaults to `andrei@2.29.195.177` and `~/.ssh/mtms_dev_ed25519`. It may ask for
 the SSH key passphrase and the server user's sudo password. SSH multiplexing reuses the
 authenticated connection for the download; the API tunnel does not need to be running.

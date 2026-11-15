@@ -9,7 +9,12 @@ fi
 target="${MTMS_SSH_TARGET:-andrei@2.29.195.177}"
 key="${MTMS_SSH_KEY:-$HOME/.ssh/mtms_dev_ed25519}"
 destination="${MTMS_BACKUP_DIR:-$HOME/MTMS-Backups}"
-test -f "$key"
+if [[ ! -f "$key" || ! -r "$key" ]]; then
+  printf 'SSH private key is missing or unreadable: %s\n' "$key" >&2
+  echo 'Set MTMS_SSH_KEY to the private key used for your server connection.' >&2
+  exit 1
+fi
+printf 'Starting DEV backup from %s\n' "$target"
 id="$(uuidgen | tr '[:upper:]' '[:lower:]')"
 if [[ ! "$id" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]; then
   echo 'Could not generate a safe export identifier.' >&2
@@ -33,7 +38,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 remote_started=1
+echo 'Connecting to the DEV server; SSH or sudo may request a password.'
 ssh "${ssh_options[@]}" -t "$target" "sudo /usr/local/sbin/mtms-dev-export '$id'"
+echo 'Downloading the database and configuration export.'
 scp "${ssh_options[@]}" "$target:$remote_dir/backup.tar" "$work/backup.tar"
 mkdir -m 700 "$work/payload"
 tar -xf "$work/backup.tar" -C "$work/payload" \

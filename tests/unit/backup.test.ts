@@ -66,6 +66,18 @@ if (name === 'sha256sum') {
 }
 
 describe('DEV backups to Mac', () => {
+  it('reports a missing private key before attempting SSH or creating a backup', () => {
+    const { run, env } = fixture();
+    rmSync(env.MTMS_SSH_KEY);
+    const result = run('ops/backup/backup-to-mac.sh', []);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('SSH private key is missing or unreadable:');
+    expect(result.stderr).toContain(env.MTMS_SSH_KEY);
+    expect(result.stderr).toContain('MTMS_SSH_KEY');
+    expect(readFileSync(env.MOCK_LOG, 'utf8')).not.toContain('ssh');
+    expect(existsSync(env.MTMS_BACKUP_DIR)).toBe(false);
+  });
+
   it('exports verified database/configuration with checksums and removes server staging', () => {
     const { run, env } = fixture();
     const result = run('ops/backup/mtms-dev-export.sh', [id]);
