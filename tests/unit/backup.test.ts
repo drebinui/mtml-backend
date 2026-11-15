@@ -42,13 +42,24 @@ if (operation === 'create') {
   if (!args.includes('AES-256')) process.exit(1);
   fs.writeFileSync(args.at(-1), 'mock encrypted disk image');
 }
-if (name === 'sha256sum') {
-  for (const file of args) {
-    console.log(require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex') + '  ' + file);
+const checksum = file => require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+if (name === 'shasum') {
+  if (JSON.stringify(args) !== JSON.stringify(['-a', '256', '-c', 'SHA256SUMS'])) process.exit(2);
+  for (const line of fs.readFileSync('SHA256SUMS', 'utf8').trim().split('\\n')) {
+    const match = /^([a-f0-9]{64})  (.+)$/.exec(line);
+    if (!match || checksum(match[2]) !== match[1]) {
+      console.error('SHA-256 verification failed');
+      process.exitCode = 1;
+    } else {
+      console.log(match[2] + ': OK');
+    }
   }
 }
+if (name === 'sha256sum') {
+  for (const file of args) console.log(checksum(file) + '  ' + file);
+}
 `;
-  for (const name of ['docker', 'chown', 'sha256sum', 'uname', 'uuidgen', 'ssh', 'scp', 'hdiutil']) {
+  for (const name of ['docker', 'chown', 'sha256sum', 'shasum', 'uname', 'uuidgen', 'ssh', 'scp', 'hdiutil']) {
     writeFileSync(join(root, 'bin', name), mock, { mode: 0o700 });
   }
   const env = {
@@ -103,7 +114,8 @@ describe('DEV backups to Mac', () => {
     const { run, env } = fixture();
     expect(run('ops/backup/mtms-dev-export.sh', [id]).status).toBe(0);
     const result = run('ops/backup/backup-to-mac.sh', []);
-    expect(result.status).toBe(0);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(env.MOCK_LOG, 'utf8')).toContain('shasum\ncreate\nverify\n');
     expect(readdirSync(env.MTMS_BACKUP_DIR)).toHaveLength(1);
     expect(readdirSync(env.MTMS_BACKUP_DIR)[0]).toMatch(/\.dmg$/);
     expect(readdirSync(env.TMPDIR)).toEqual([]);
@@ -114,10 +126,13 @@ describe('DEV backups to Mac', () => {
     const { run, env } = fixture();
     expect(run('ops/backup/mtms-dev-export.sh', [id]).status).toBe(0);
     const result = run('ops/backup/backup-to-mac.sh', [], failure);
-    expect(result.status).not.toBe(0);
+    expect(result.status, result.stderr).toBe(1);
     expect(result.stdout).not.toContain('Encrypted DEV backup saved');
     expect(readdirSync(env.TMPDIR)).toEqual([]);
     if (existsSync(env.MTMS_BACKUP_DIR)) expect(readdirSync(env.MTMS_BACKUP_DIR)).toEqual([]);
-    expect(readFileSync(env.MOCK_LOG, 'utf8')).toContain('ssh');
+    const operations = readFileSync(env.MOCK_LOG, 'utf8').trim().split('\n');
+    expect(operations).toContain(failure === 'checksum' ? 'shasum' : failure);
+    if (failure === 'scp' || failure === 'checksum') expect(operations).not.toContain('create');
+    if (failure === 'create') expect(operations).not.toContain('verify');
   }, 20000);
 });
