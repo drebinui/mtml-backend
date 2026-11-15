@@ -16,7 +16,7 @@ npm run test:watch        # Watch mode for local development
 These commands do not run TypeScript typechecking or the production build.
 Vitest transpiles test sources but does not replace `npm run typecheck` or `npm run build`.
 Run `npm run lint` separately for static lint checks. GitHub Actions runs linting,
-typechecking, tests with PostgreSQL, application compilation and a Docker image build
+typechecking, tests with PostgreSQL and Redis, application compilation and a Docker image build
 on every push to `main`; see `CI.md` for details.
 
 `vitest.config.mts` explicitly selects `tests/unit/**/*.test.ts` and
@@ -62,6 +62,9 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
 - Socket.IO: real WebSocket/polling connections, JWT validation, room and organization isolation,
   safe errors, revoked sessions, token expiration, ordered notifications, unsubscribe and graceful shutdown.
   PostgreSQL shipment/leg tests verify publication after commit and no publication after rollback.
+- Reference cache: TTL, tenant/filter/pagination keys, generation invalidation, concurrent refills,
+  corrupt/foreign entries, timeouts and safe fallback. Reference-data HTTP suites exercise cached
+  responses and invalidation against real PostgreSQL with an in-memory cache store.
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.
@@ -80,3 +83,18 @@ Login database tests use another temporary schema to verify real password checks
 See `DATABASE.md` for the database test command. `.env.local` is not used to select the
 integration-test database. A passing default test run does not establish real PostgreSQL
 or Redis availability; that is verified separately by deployment probes and Docker checks.
+
+## Optional Redis integration
+
+Supply `TEST_REDIS_URL` through the process environment to run real Redis TTL, generation,
+concurrent initialization and corrupt-entry recovery tests. Without it, that suite is skipped.
+Use a dedicated loopback Redis instance and database **15**; other databases, non-loopback hosts
+and URL query/fragment overrides are rejected. Never use DEV, PROD or the application Redis.
+Tests use randomized key namespaces and delete only keys they write, without flushing databases.
+
+```bash
+TEST_REDIS_URL=redis://127.0.0.1:6379/15 npm test
+```
+
+To run both external-service suites, also set `TEST_DATABASE_URL` to a dedicated local PostgreSQL
+database ending in `_test`. Neither test URL is loaded from `.env.local`. CI provisions both services.

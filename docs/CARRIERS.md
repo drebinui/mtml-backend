@@ -36,4 +36,7 @@ both rows and totals. Page defaults to 1 (maximum 1,000,000), page size defaults
 
 Results are ordered by `createdAt DESC, id DESC`. Pagination contains `page`, `pageSize`, `total`
 and `totalPages` (zero for empty results). Rows and total use the same repeatable-read snapshot.
+Lists use an organization-scoped Redis cache with a default 300-second TTL. Successful creation
+invalidates all carrier pages/filters for that organization; authentication still runs on hits.
+See `CACHE.md` for configuration, consistency and failure behavior.
 This step does not add carrier updates, deletion or shipment-leg assignment.

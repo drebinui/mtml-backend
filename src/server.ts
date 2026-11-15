@@ -14,6 +14,8 @@ import { CarriersService } from './modules/carriers/carriers.service';
 import { ShipmentLegsService } from './modules/shipment-legs/shipment-legs.service';
 import { findShipment } from './modules/shipments/shipments.repository';
 import { createShipmentSockets } from './websocket/shipment-sockets';
+import { ReferenceCache } from './cache/reference-cache';
+import { createRedisReferenceStore } from './cache/redis-reference-store';
 
 let removeProcessHandlers = () => {};
 let lifecycle: ApplicationLifecycle | undefined;
@@ -25,6 +27,11 @@ const checkReadiness = createReadinessCheck({
   logger,
 });
 const auth = new AuthService(db, env.JWT_ACCESS_SECRET);
+const referenceCache = new ReferenceCache(createRedisReferenceStore(redis), {
+  namespace: `mtms:${env.APP_ENV}:reference:v1`,
+  ttlSeconds: env.REFERENCE_CACHE_TTL_SECONDS,
+  timeoutMs: env.CACHE_COMMAND_TIMEOUT_MS,
+}, logger);
 const realtime = createShipmentSockets({
   auth, logger,
   hasShipment: async (organizationId, shipmentId) => Boolean(await findShipment(db, organizationId, shipmentId)),
@@ -33,8 +40,8 @@ const server = createServer(createApp(logger, checkReadiness, {
     service: auth, secureCookie: env.APP_ENV !== 'local',
   }, {
     shipments: new ShipmentsService(db, realtime.publish),
-    locations: new LocationsService(db),
-    carriers: new CarriersService(db),
+    locations: new LocationsService(db, referenceCache),
+    carriers: new CarriersService(db, referenceCache),
     shipmentLegs: new ShipmentLegsService(db, realtime.publish),
   }));
 realtime.attach(server);

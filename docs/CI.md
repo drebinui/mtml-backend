@@ -8,7 +8,7 @@ The Ubuntu runner uses Node.js 24, matching the Dockerfile, and executes these s
 1. Install locked dependencies with `npm ci`.
 2. Run `npm run lint`.
 3. Run `npm run typecheck` for application and test sources.
-4. Run `npm test` with `TEST_DATABASE_URL` set to a temporary PostgreSQL 18 service.
+4. Run `npm test` with `TEST_DATABASE_URL` and `TEST_REDIS_URL` set to temporary PostgreSQL 18 and Redis 8 services.
 5. Run `npm run build`.
 6. Build the Dockerfile's `runtime` target as `mtms-backend:ci`.
 
@@ -19,10 +19,11 @@ The database is named `mtms_ci_test` and is reachable on the runner's loopback a
 matching the integration tests' safety checks. Its credentials are disposable test values,
 not repository secrets. Existing tests create their own schemas and apply migrations;
 no separate migration command or application environment file is needed.
-Redis is not required by this test suite: dependency probes are injected in HTTP tests.
+Redis integration tests use dedicated database 15 and randomized namespaces, with cleanup
+restricted to keys written by the tests. HTTP dependency probes remain injected.
 
-The Docker build also runs its existing checks internally. Its database tests are skipped
-inside the build; the preceding workflow test step runs them against real PostgreSQL.
+The Docker build also runs its existing checks internally. Its external PostgreSQL and Redis
+tests are skipped inside the build; the preceding workflow test step runs them against real services.
 Docker smoke tests (`npm run test:docker`) remain a separate local check.
 The image is used for build validation and is not uploaded or deployed.
 

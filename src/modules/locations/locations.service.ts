@@ -2,6 +2,8 @@ import type { Knex } from 'knex';
 import { AppError } from '../../errors/app-error';
 import * as repository from './locations.repository';
 import type { CreateLocation, ListLocations } from './locations.schema';
+import { locationListResultSchema } from './locations.schema';
+import type { ReferenceCache } from '../../cache/reference-cache';
 
 function locationDto(row: repository.Location) {
   return {
@@ -12,7 +14,7 @@ function locationDto(row: repository.Location) {
 }
 
 export class LocationsService {
-  constructor(private readonly db: Knex) {}
+  constructor(private readonly db: Knex, private readonly cache?: ReferenceCache) {}
 
   async create(organizationId: string, input: CreateLocation) {
     try {
@@ -21,6 +23,7 @@ export class LocationsService {
         country_code: input.countryCode, city: input.city ?? null,
         latitude: input.latitude, longitude: input.longitude, iata_code: input.iataCode ?? null,
       });
+      await this.cache?.invalidate('locations', organizationId);
       return locationDto(location);
     } catch (error) {
       const failure = error as { code?: string; constraint?: string } | null;
@@ -32,11 +35,14 @@ export class LocationsService {
   }
 
   async list(organizationId: string, filter: ListLocations) {
-    return this.db.transaction(async (trx) => {
+    const load = () => this.db.transaction(async (trx) => {
       const { rows, total } = await repository.listLocations(trx, organizationId, filter);
       return { locations: rows.map(locationDto), pagination: {
         page: filter.page, pageSize: filter.pageSize, total, totalPages: Math.ceil(total / filter.pageSize),
       } };
     }, { isolationLevel: 'repeatable read', readOnly: true });
+    return this.cache ? this.cache.remember({ resource: 'locations', organizationId, filter,
+      schema: locationListResultSchema.refine((result) => result.locations.every((location) =>
+        location.organizationId === null || location.organizationId === organizationId)), load }) : load();
   }
 }

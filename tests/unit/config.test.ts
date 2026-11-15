@@ -16,6 +16,7 @@ describe('environment validation', () => {
     const env = parseEnv(parse(readFileSync(join(process.cwd(), '.env.example'))));
     expect(env).toMatchObject({
       NODE_ENV: 'development', APP_ENV: 'local', PORT: 3000,
+      REFERENCE_CACHE_TTL_SECONDS: 300, CACHE_COMMAND_TIMEOUT_MS: 200,
       DATABASE_URL: 'postgresql://mtms:mtms_local_password@127.0.0.1:5433/mtms_local',
       REDIS_URL: 'redis://127.0.0.1:6379',
     });
@@ -36,6 +37,8 @@ describe('environment validation', () => {
     ['STARTUP_TIMEOUT_MS', '0'], ['SHUTDOWN_TIMEOUT_MS', '-1'],
     ['READINESS_TIMEOUT_MS', '0'],
     ['REDIS_CONNECTION_TIMEOUT_MS', 'invalid'],
+    ['REFERENCE_CACHE_TTL_SECONDS', '-1'], ['REFERENCE_CACHE_TTL_SECONDS', '86401'],
+    ['REFERENCE_CACHE_TTL_SECONDS', '1.5'], ['CACHE_COMMAND_TIMEOUT_MS', '0'],
     ['PORT', ''], ['PORT', '0'], ['PORT', '65536'],
     ['PORT', '3.5'], ['PORT', 'Infinity'],
     ['DATABASE_URL', 'https://localhost/db'],
@@ -70,6 +73,10 @@ describe('environment validation', () => {
   it('rejects a pool minimum greater than its maximum', () => {
     expect(() => parseEnv({ ...connections, DB_POOL_MIN: '11', DB_POOL_MAX: '10' }))
       .toThrow('DB_POOL_MIN');
+  });
+
+  it.each(['0', '86400'])('accepts reference cache TTL boundary %s', (ttl) => {
+    expect(parseEnv({ ...connections, REFERENCE_CACHE_TTL_SECONDS: ttl }).REFERENCE_CACHE_TTL_SECONDS).toBe(Number(ttl));
   });
 
   it.each(['1', '65535'])('accepts valid port boundary %s', (port) => {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paginationSchema } from '../../utils/pagination.schema';
 
 export const transportMode = z.enum(['ROAD', 'AIR']);
 
@@ -14,6 +15,14 @@ export const listCarriersSchema = z.object({
   page: pageNumber(1_000_000, 1),
   pageSize: pageNumber(100, 20),
   transportMode: transportMode.optional(),
+}).strict();
+
+export const carrierListResultSchema = z.object({
+  carriers: z.array(z.object({
+    id: z.uuid(), organizationId: z.uuid().nullable(), name: z.string(), transportMode,
+    createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
+  }).strict()),
+  pagination: paginationSchema,
 }).strict();
 
 export type CreateCarrier = z.infer<typeof createCarrierSchema>;

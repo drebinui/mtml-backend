@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paginationSchema } from '../../utils/pagination.schema';
 
 export const locationType = z.enum(['CITY', 'WAREHOUSE', 'AIRPORT', 'OTHER']);
 const countryCode = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/);
@@ -27,6 +28,16 @@ export const listLocationsSchema = z.object({
   countryCode: countryCode.optional(),
   city: city.optional(),
   iataCode: iataCode.optional(),
+}).strict();
+
+export const locationListResultSchema = z.object({
+  locations: z.array(z.object({
+    id: z.uuid(), organizationId: z.uuid().nullable(), name: z.string(), type: locationType,
+    countryCode: z.string(), city: z.string().nullable(),
+    latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
+    iataCode: z.string().nullable(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
+  }).strict()),
+  pagination: paginationSchema,
 }).strict();
 
 export type CreateLocation = z.infer<typeof createLocationSchema>;

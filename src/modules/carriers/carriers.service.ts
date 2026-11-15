@@ -1,6 +1,8 @@
 import type { Knex } from 'knex';
 import * as repository from './carriers.repository';
 import type { CreateCarrier, ListCarriers } from './carriers.schema';
+import { carrierListResultSchema } from './carriers.schema';
+import type { ReferenceCache } from '../../cache/reference-cache';
 
 function carrierDto(row: repository.Carrier) {
   return {
@@ -10,21 +12,25 @@ function carrierDto(row: repository.Carrier) {
 }
 
 export class CarriersService {
-  constructor(private readonly db: Knex) {}
+  constructor(private readonly db: Knex, private readonly cache?: ReferenceCache) {}
 
   async create(organizationId: string, input: CreateCarrier) {
     const carrier = await repository.insertCarrier(this.db, {
       organization_id: organizationId, name: input.name, transport_mode: input.transportMode,
     });
+    await this.cache?.invalidate('carriers', organizationId);
     return carrierDto(carrier);
   }
 
   async list(organizationId: string, filter: ListCarriers) {
-    return this.db.transaction(async (trx) => {
+    const load = () => this.db.transaction(async (trx) => {
       const { rows, total } = await repository.listCarriers(trx, organizationId, filter);
       return { carriers: rows.map(carrierDto), pagination: {
         page: filter.page, pageSize: filter.pageSize, total, totalPages: Math.ceil(total / filter.pageSize),
       } };
     }, { isolationLevel: 'repeatable read', readOnly: true });
+    return this.cache ? this.cache.remember({ resource: 'carriers', organizationId, filter,
+      schema: carrierListResultSchema.refine((result) => result.carriers.every((carrier) =>
+        carrier.organizationId === null || carrier.organizationId === organizationId)), load }) : load();
   }
 }

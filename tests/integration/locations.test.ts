@@ -2,7 +2,7 @@ import knex, { type Knex } from 'knex';
 import { randomBytes, randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app';
 import { parseEnv } from '../../src/config/env-schema';
 import { createDatabaseConfig } from '../../src/database/config';
@@ -13,6 +13,9 @@ import * as tokens from '../../src/database/migrations/20261114000009_create_ref
 import { AuthService } from '../../src/modules/auth/auth.service';
 import { LocationsService } from '../../src/modules/locations/locations.service';
 import { captureLogs } from '../helpers/log-capture';
+import { ReferenceCache } from '../../src/cache/reference-cache';
+import { MemoryReferenceStore } from '../helpers/reference-store';
+import * as repository from '../../src/modules/locations/locations.repository';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'test-only-access-secret-32-characters-long';
@@ -25,6 +28,8 @@ describe.skipIf(!databaseUrl)('locations API with PostgreSQL', () => {
   let admin: string, dispatcher: string, customer: string, otherAdmin: string;
   let sharedId: string, ownId: string, foreignId: string;
   const schema = `locations_test_${randomUUID().replaceAll('-', '')}`;
+  const store = new MemoryReferenceStore();
+  const cache = new ReferenceCache(store, { namespace: schema, ttlSeconds: 300, timeoutMs: 200 }, captureLogs().logger);
 
   async function actor(organizationId: string, role: 'admin' | 'dispatcher' | 'customer') {
     const [user] = await db('users').insert({
@@ -66,10 +71,11 @@ describe.skipIf(!databaseUrl)('locations API with PostgreSQL', () => {
     otherAdmin = await actor(otherId, 'admin');
     app = createApp(captureLogs().logger, async () => true, {
       service: new AuthService(db, secret), secureCookie: false,
-    }, { locations: new LocationsService(db) });
+    }, { locations: new LocationsService(db, cache) });
   });
 
   beforeEach(async () => {
+    store.entries.clear();
     await db('locations').delete();
     const points = await db('locations').insert([
       { organization_id: null, name: 'Shared city', type: 'CITY', country_code: 'MD', city: 'Chisinau' },
@@ -105,6 +111,46 @@ describe.skipIf(!databaseUrl)('locations API with PostgreSQL', () => {
   it('requires authentication', async () => {
     await request(app).get('/api/v1/locations').expect(401);
     await request(app).post('/api/v1/locations').send(valid).expect(401);
+  });
+
+  it('caches normalized filters and pagination and invalidates only the creating organization', async () => {
+    const list = vi.spyOn(repository, 'listLocations');
+    const get = (query = '', token = customer) => request(app).get(`/api/v1/locations${query}`)
+      .auth(token, { type: 'bearer' }).expect(200).expect('Cache-Control', 'no-store');
+    const first = await get('?countryCode=md&type=WAREHOUSE');
+    expect((await get('?type=WAREHOUSE&countryCode=MD')).body).toEqual(first.body);
+    await get();
+    await get('?pageSize=1&page=2');
+    await get('', otherAdmin);
+    expect(list).toHaveBeenCalledTimes(4);
+    await create().expect(201);
+    expect((await get()).body.data.pagination.total).toBe(3);
+    expect((await get('?countryCode=MD&type=WAREHOUSE')).body.data.pagination.total).toBe(2);
+    await get('', otherAdmin);
+    expect(list).toHaveBeenCalledTimes(6);
+  });
+
+  it('does not invalidate a valid cached list when creation violates a database constraint', async () => {
+    await create({ type: 'AIRPORT', iataCode: 'RMO' }).expect(201);
+    const list = vi.spyOn(repository, 'listLocations');
+    const get = () => request(app).get('/api/v1/locations').auth(customer, { type: 'bearer' }).expect(200);
+    const first = await get();
+    await create({ type: 'AIRPORT', iataCode: 'RMO' }).expect(409);
+    expect((await get()).body).toEqual(first.body);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers from cached foreign locations without disclosing their data', async () => {
+    const get = () => request(app).get('/api/v1/locations').auth(customer, { type: 'bearer' }).expect(200);
+    await get();
+    const cached = [...store.entries.values()].find((entry) => entry.value.startsWith('{'))!;
+    const value = JSON.parse(cached.value);
+    value.locations[0].organizationId = otherId;
+    value.locations[0].name = 'Foreign secret';
+    cached.value = JSON.stringify(value);
+    const response = await get();
+    expect(JSON.stringify(response.body)).not.toContain('Foreign secret');
+    expect(response.body.data.locations.map((point: { id: string }) => point.id).sort()).toEqual([sharedId, ownId].sort());
   });
 
   it('lists only shared and own points for every role, including administrators', async () => {

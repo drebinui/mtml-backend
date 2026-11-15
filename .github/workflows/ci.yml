@@ -26,6 +26,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - name: Check out source
         uses: actions/checkout@v6
@@ -47,10 +56,11 @@ jobs:
       - name: Check types
         run: npm run typecheck
 
-      - name: Run unit and integration tests with PostgreSQL
+      - name: Run unit and integration tests with PostgreSQL and Redis
         run: npm test
         env:
           TEST_DATABASE_URL: postgresql://mtms_ci:ci_only_password@127.0.0.1:5432/mtms_ci_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379/15
 
       - name: Build application
         run: npm run build

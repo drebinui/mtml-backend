@@ -47,6 +47,9 @@ case-insensitive match. Unknown and repeated parameters return 400. Page default
 
 Results are ordered by `createdAt DESC, id DESC`. Pagination contains `page`, `pageSize`, `total`
 and `totalPages`. Rows and total use the same repeatable-read snapshot.
+Lists use an organization-scoped Redis cache with a default 300-second TTL. Successful creation
+invalidates all location pages/filters for that organization; authentication still runs on hits.
+See `CACHE.md` for configuration, consistency and failure behavior.
 
 Create two locations, copy their `data.location.id` values and use them as `originLocationId`
 and `destinationLocationId` in `POST /api/v1/shipments` (see `SHIPMENTS.md`). No direct database

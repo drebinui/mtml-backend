@@ -44,6 +44,9 @@ const envSchema = z.object({
   DB_IDLE_TRANSACTION_TIMEOUT_MS: integerSetting(1, 30000),
   REDIS_URL: connectionUrl(['redis:', 'rediss:']),
   REDIS_CONNECTION_TIMEOUT_MS: integerSetting(1, 5000),
+  REFERENCE_CACHE_TTL_SECONDS: z.string().regex(/^\d+$/).transform(Number)
+    .pipe(z.number().int().min(0).max(86400)).default(300),
+  CACHE_COMMAND_TIMEOUT_MS: integerSetting(1, 200),
   JWT_ACCESS_SECRET: optionalSecret,
   JWT_REFRESH_SECRET: optionalSecret,
   OPENROUTESERVICE_API_KEY: optionalValue,
