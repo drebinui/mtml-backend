@@ -30,7 +30,10 @@ The Docker build also runs its existing checks internally. Its external PostgreS
 tests are skipped inside the build; the preceding workflow test step runs them against real services.
 Docker smoke tests (`npm run test:docker`) remain a separate local check.
 Publication only runs after all checks and the image build succeed. It tags and pushes
-the existing image without rebuilding it. There is no `latest` tag or automatic deployment.
+the existing image without rebuilding it. After pushing, Buildx reads the manifest digest
+directly from GHCR; local image `RepoDigests` are not used because they may not contain
+the pushed reference with the runner's image store. The digest must be a valid SHA-256
+before a deployment reference is written. There is no `latest` tag or automatic deployment.
 The SHA tag identifies the source commit; tags can be replaced on a rerun, so deployment
 must use the digest from that specific run's summary. This image targets an x86_64 VPS;
 ARM hosts require a separate reviewed platform change.

@@ -80,17 +80,20 @@ jobs:
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Publish checked image to GHCR
+        shell: bash
         run: |
           repository="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           image="ghcr.io/${repository}"
           tag="${image}:sha-${GITHUB_SHA}"
           docker tag mtms-backend:ci "$tag"
           docker push "$tag"
-          reference="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
-          if [[ "$reference" != "${image}@sha256:"* ]]; then
+          digest="$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$tag" \
+            | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).digest')"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo 'Could not resolve the published image digest.' >&2
             exit 1
           fi
+          reference="${image}@${digest}"
           {
             printf '### Published DEV image\n\n'
             printf 'Tag: `%s`\n\n' "$tag"
