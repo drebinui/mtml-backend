@@ -59,6 +59,9 @@ Docker smoke tests are separate (`npm run test:docker`); see `DOCKER.md` for the
 - Route planning: unit checks for endpoints, connections and UTC chronology with missing dates;
   PostgreSQL checks for draft repair, cancelled legs, planned-route edits, atomic rollback and
   concurrent planning or insertion of individually valid but jointly conflicting legs.
+- Socket.IO: real WebSocket/polling connections, JWT validation, room and organization isolation,
+  safe errors, revoked sessions, token expiration, ordered notifications, unsubscribe and graceful shutdown.
+  PostgreSQL shipment/leg tests verify publication after commit and no publication after rollback.
 
 Configuration tests use temporary files. HTTP tests inject dependency checks and do not
 require PostgreSQL or Redis, Docker, `.env.local`, credentials or external API access.

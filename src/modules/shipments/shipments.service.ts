@@ -3,6 +3,7 @@ import { AppError } from '../../errors/app-error';
 import * as repository from './shipments.repository';
 import type { CreateShipment, ListEvents, ListShipments, UpdateShipment } from './shipments.schema';
 import { assertValidRoute } from './route-validation';
+import { ignoreShipmentUpdate, type PublishShipmentUpdate } from './shipment-updates';
 
 const transitions: Record<repository.Shipment['status'], readonly repository.Shipment['status'][]> = {
   DRAFT: ['PLANNED', 'CANCELLED'],
@@ -22,11 +23,11 @@ function shipmentDto(row: repository.Shipment) {
 }
 
 export class ShipmentsService {
-  constructor(private readonly db: Knex) {}
+  constructor(private readonly db: Knex, private readonly publish: PublishShipmentUpdate = ignoreShipmentUpdate) {}
 
   async create(actor: { id: string; organizationId: string }, input: CreateShipment) {
     try {
-      return await this.db.transaction(async (trx) => {
+      const result = await this.db.transaction(async (trx) => {
         const ids = [...new Set([input.originLocationId, input.destinationLocationId])];
         const locations = await repository.lockLocations(trx, actor.organizationId, ids);
         if (locations.length !== ids.length) throw new AppError('NOT_FOUND');
@@ -39,6 +40,8 @@ export class ShipmentsService {
         await repository.recordShipmentCreated(trx, shipment.id, actor.id);
         return shipmentDto(shipment);
       });
+      this.publish({ event: 'shipment:updated', organizationId: actor.organizationId, shipmentId: result.id });
+      return result;
     } catch (error) {
       const failure = error as { code?: string; constraint?: string } | null;
       if (failure?.code === '23505' && failure.constraint === 'shipments_organization_reference_unique') {
@@ -56,7 +59,7 @@ export class ShipmentsService {
 
   async update(actor: { id: string; organizationId: string }, id: string, input: UpdateShipment) {
     try {
-      return await this.db.transaction(async (trx) => {
+      const result = await this.db.transaction(async (trx) => {
         const current = await repository.lockShipment(trx, actor.organizationId, id);
         if (!current) throw new AppError('NOT_FOUND');
         const data = {
@@ -88,8 +91,13 @@ export class ShipmentsService {
             metadata: { from: current.status, to: data.status },
           });
         }
-        return shipmentDto(updated);
+        return { shipment: shipmentDto(updated), statusChanged: data.status !== current.status };
       });
+      this.publish({ event: 'shipment:updated', organizationId: actor.organizationId, shipmentId: id });
+      if (result.statusChanged) {
+        this.publish({ event: 'shipment:status_changed', organizationId: actor.organizationId, shipmentId: id });
+      }
+      return result.shipment;
     } catch (error) {
       const failure = error as { code?: string; constraint?: string } | null;
       if (failure?.code === '23505' && failure.constraint === 'shipments_organization_reference_unique') {

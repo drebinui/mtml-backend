@@ -20,6 +20,7 @@ import { ShipmentsService } from '../../src/modules/shipments/shipments.service'
 import * as repository from '../../src/modules/shipment-legs/shipment-legs.repository';
 import * as shipmentRepository from '../../src/modules/shipments/shipments.repository';
 import { captureLogs } from '../helpers/log-capture';
+import type { PublishShipmentUpdate } from '../../src/modules/shipments/shipment-updates';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'test-only-access-secret-32-characters-long';
@@ -32,6 +33,7 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
   let origin: string, destination: string, foreignLocation: string, midpoint: string;
   let roadCarrier: string, airCarrier: string, foreignCarrier: string;
   let shipmentId: string, foreignShipmentId: string;
+  const publish = vi.fn<PublishShipmentUpdate>();
   const schema = `legs_test_${randomUUID().replaceAll('-', '')}`;
   const path = (id = shipmentId) => `/api/v1/shipments/${id}/legs`;
 
@@ -91,10 +93,11 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
     [roadCarrier, airCarrier, foreignCarrier] = providers.map((provider) => provider.id);
     app = createApp(captureLogs().logger, async () => true, {
       service: new AuthService(db, secret), secureCookie: false,
-    }, { shipmentLegs: new ShipmentLegsService(db), shipments: new ShipmentsService(db) });
+    }, { shipmentLegs: new ShipmentLegsService(db, publish), shipments: new ShipmentsService(db, publish) });
   });
 
   beforeEach(async () => {
+    publish.mockReset();
     await db('shipment_events').delete();
     await db('shipment_legs').delete();
     await db('shipments').delete();
@@ -337,6 +340,7 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
 
   it('rolls back status changes when event persistence fails', async () => {
     const created = await create().expect(201);
+    publish.mockClear();
     vi.spyOn(shipmentRepository, 'recordEvent').mockRejectedValueOnce(new Error('Event insert failed'));
     await request(app).post(`/api/v1/legs/${created.body.data.leg.id}/events`)
       .auth(admin.token, { type: 'bearer' }).send({ eventType: 'LEG_STATUS_CHANGED', metadata: { status: 'READY' } }).expect(500);
@@ -346,6 +350,7 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
       .send({ status: 'PLANNED', description: 'Must roll back' }).expect(500);
     expect(await db('shipments').where({ id: shipmentId }).first()).toMatchObject({ status: 'DRAFT', description: null });
     expect(await db('shipment_events')).toHaveLength(1);
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('serializes repeated command events and stores only one transition', async () => {
@@ -359,6 +364,7 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
 
   it('rolls back the whole patch if the second of two events fails', async () => {
     const created = await create().expect(201);
+    publish.mockClear();
     const original = shipmentRepository.recordEvent;
     vi.spyOn(shipmentRepository, 'recordEvent').mockImplementationOnce(original)
       .mockRejectedValueOnce(new Error('Second event failed'));
@@ -366,6 +372,7 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
       .auth(admin.token, { type: 'bearer' }).send({ status: 'READY', carrierId: roadCarrier }).expect(500);
     expect(await db('shipment_legs').first()).toMatchObject({ status: 'PENDING', carrier_id: null });
     expect(await db('shipment_events')).toHaveLength(1);
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('serializes shipment completion against adding a pending leg', async () => {
@@ -640,6 +647,37 @@ describe.skipIf(!databaseUrl)('shipment legs API with PostgreSQL', () => {
     await create().expect(500);
     expect(await db('shipment_legs')).toHaveLength(0);
     expect(await db('shipment_events')).toHaveLength(0);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('publishes committed leg changes and emits status notifications only for actual transitions', async () => {
+    const committed: Promise<unknown>[] = [];
+    publish.mockImplementation((update) => {
+      if ('legId' in update) committed.push(db('shipment_legs').where({ id: update.legId }).first());
+    });
+    const created = await create().expect(201);
+    const legId = created.body.data.leg.id;
+    const scope = { organizationId: admin.organizationId, shipmentId, legId };
+    expect(publish).toHaveBeenCalledExactlyOnceWith({ event: 'leg:updated', ...scope });
+    for (const row of await Promise.all(committed)) expect(row).toBeDefined();
+    publish.mockClear();
+    await request(app).patch(`/api/v1/legs/${legId}`).auth(admin.token, { type: 'bearer' })
+      .send({ status: 'READY' }).expect(200);
+    expect(publish.mock.calls.map(([update]) => update.event)).toEqual(['leg:updated', 'leg:status_changed']);
+    publish.mockClear();
+    await request(app).patch(`/api/v1/legs/${legId}`).auth(admin.token, { type: 'bearer' })
+      .send({ status: 'READY' }).expect(200);
+    expect(publish).toHaveBeenCalledExactlyOnceWith({ event: 'leg:updated', ...scope });
+    publish.mockClear();
+    await plan().expect(200);
+    expect(publish.mock.calls.map(([update]) => update.event)).toEqual(['shipment:updated', 'shipment:status_changed']);
+    publish.mockClear();
+    await plan().expect(200);
+    expect(publish).toHaveBeenCalledExactlyOnceWith({ event: 'shipment:updated', organizationId: admin.organizationId, shipmentId });
+    publish.mockClear();
+    await request(app).post(`/api/v1/legs/${legId}/events`).auth(admin.token, { type: 'bearer' })
+      .send({ eventType: 'LEG_STATUS_CHANGED', metadata: { status: 'IN_PROGRESS' } }).expect(201);
+    expect(publish.mock.calls.map(([update]) => update.event)).toEqual(['leg:updated', 'leg:status_changed']);
   });
 
   it('handles concurrent duplicate sequence numbers atomically', async () => {

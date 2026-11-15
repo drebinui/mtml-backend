@@ -24,8 +24,8 @@ SIGTERM and SIGINT initiate one shared shutdown operation, including during star
 Repeated signals do not start duplicate cleanup operations. Fatal exceptions, unhandled
 promise rejections and runtime HTTP server errors use the same cleanup with exit code 1.
 
-1. Stop accepting HTTP connections and close idle keep-alive connections.
-2. Allow active HTTP requests to finish while PostgreSQL and Redis remain available.
+1. Stop accepting HTTP connections, close idle keep-alive connections and disconnect Socket.IO clients.
+2. Allow active HTTP requests and pending socket authorization checks to finish while PostgreSQL and Redis remain available.
 3. Close Redis and destroy the PostgreSQL pool independently, so failure in one does not skip the other.
 4. Flush Pino output and exit with code 0 for a clean signal-driven shutdown.
 

@@ -263,11 +263,12 @@ Initial fields:
 - `revoked_at` (nullable)
 - `created_at`
 
-The database schema is preliminary and should be reviewed before implementing migrations.
+The initial schema is implemented through ten Knex migrations. See `DATABASE.md` for constraints,
+indexes and migration operations. Tracking positions and notifications currently have storage only.
 
 ## 6. Shipment lifecycle
 
-Proposed shipment statuses:
+Implemented shipment statuses:
 
 - `DRAFT`
 - `PLANNED`
@@ -275,7 +276,7 @@ Proposed shipment statuses:
 - `COMPLETED`
 - `CANCELLED`
 
-Proposed leg statuses:
+Implemented leg statuses:
 
 - `PENDING`
 - `READY`
@@ -340,46 +341,42 @@ Base prefix:
 | GET | `/locations` | List locations |
 | POST | `/locations` | Create location |
 
-### External integrations
+### External integrations (planned; not implemented)
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/integrations/road-routes` | Road route information |
 | GET | `/integrations/flights/:flightNumber` | Flight information |
 
-The API contract will be refined and documented using OpenAPI.
+The implemented HTTP API contract is documented in `openapi.yaml`. Planned integrations above
+are not available endpoints yet.
 
 ## 8. WebSocket functionality
 
-Use Socket.IO for real-time updates.
+Socket.IO is attached to the existing HTTP server at `/socket.io` in a single backend instance.
+Both WebSocket and HTTP long-polling transports are supported. Access JWTs are supplied through
+`auth.accessToken`; query-string tokens are not accepted as credentials.
 
-Clients can subscribe to shipment-specific rooms:
+Clients send `shipment:subscribe` with `{ shipmentId }` to join `shipment:{shipmentId}` and
+`shipment:unsubscribe` to leave. Commands require acknowledgement callbacks. Current sessions
+and organization-scoped shipment access are checked for subscriptions and before each delivery.
+All authenticated roles may subscribe to their own organization's shipments. Administrators have
+no global bypass. Connections close at JWT expiration and must reconnect with a fresh token.
 
-`shipment:{shipmentId}`
+Implemented notifications are `shipment:updated`, `shipment:status_changed`, `leg:updated`
+and `leg:status_changed`. Services publish only after successful database transactions. Payloads
+contain resource IDs and an emission timestamp; clients retrieve current details through REST.
+No notifications are published for rolled-back operations. Delivery errors do not undo commits.
 
-Example events:
-
-- `shipment:updated`
-- `shipment:status_changed`
-- `leg:updated`
-- `leg:status_changed`
-- `tracking:position_updated`
-
-### Requirements
-
-- Authenticate socket connections.
-- Authorize access to shipment rooms.
-- Emit events after successful database transactions.
-- Keep event payloads consistent.
-- Avoid exposing data between organizations.
-
-For the MVP, Socket.IO may operate in a single backend instance.
-
-A Redis adapter or another distributed event mechanism may be introduced when horizontal scaling becomes necessary.
+Delivery is best effort, without replay or an outbox. Reconnecting clients must subscribe again
+and refresh REST state/history. Connection recovery is not enabled. A Redis adapter and durable
+outbox remain future work. Tracking updates are deferred until the tracking API exists.
+See `WEBSOCKET.md` for the protocol, authorization, limits and shutdown behavior.
 
 ## 9. Redis caching
 
-Use the cache-aside pattern.
+The Redis client, startup checks and readiness probes are implemented. Application response
+caching and invalidation are not implemented yet. Use the cache-aside pattern when adding them.
 
 Initial caching candidates:
 
@@ -522,7 +519,7 @@ Other expected variables:
 - `DATABASE_URL`
 - `REDIS_URL`
 - `JWT_ACCESS_SECRET`
-- `JWT_REFRESH_SECRET`
+- `JWT_REFRESH_SECRET` (reserved legacy setting; opaque refresh tokens do not use it)
 - `OPENROUTESERVICE_API_KEY`
 - `AERODATABOX_API_KEY`
 
@@ -600,20 +597,19 @@ Provide:
 
 ### GitHub Actions
 
-CI should execute:
+The GitHub Actions workflow runs on pushes to `main` and executes:
 
 1. Install dependencies.
 2. Lint.
 3. Typecheck.
-4. Run tests.
+4. Run tests with a temporary PostgreSQL 18 database.
 5. Build application.
 6. Build Docker image.
 
-Deployment strategy:
-
-- Pull requests: validation.
-- `develop`: DEV deployment.
-- `main` or tagged release: controlled PROD deployment.
+The Docker image is built for validation only. Pull request events and other branches do not
+trigger the current workflow. Image publication and DEV/PROD deployment are not configured.
+See `CI.md` for the current setup. Future deployment must promote the same tested image from
+DEV to PROD; PROD requires explicit approval.
 
 Do not introduce deployment credentials until the hosting environment is selected.
 
@@ -661,7 +657,7 @@ The following features are explicitly deferred:
 - Connect PostgreSQL and Redis.
 - Add logging and centralized errors.
 - Add configuration validation.
-- Configure linting and formatting.
+- Configure linting (implemented with Oxlint); formatting remains optional future work.
 
 ### Phase 2 — Database
 
@@ -729,39 +725,45 @@ The following features are explicitly deferred:
 
 ## 19. Current implementation status
 
-The project was initially configured manually on macOS.
+The repository includes the following implemented components:
 
-The developer confirmed successful setup and testing of:
+| Area | Current implementation |
+| --- | --- |
+| Foundation | Express, strict TypeScript, validated environment configuration, Pino request logging and centralized errors |
+| Lifecycle | Dependency checks, bounded startup/shutdown, `/health` and `/ready` |
+| Infrastructure | Local PostgreSQL 18 and Redis 8 Compose services, Knex pool, Redis client and a multi-stage Node.js 24 Dockerfile |
+| Database | Ten migrations covering organizations, users, reference data, shipments, legs, history, tracking, notifications and refresh tokens |
+| Authentication | scrypt passwords, local administrator bootstrap, login, JWTs, refresh rotation/reuse detection, logout and `/users/me` |
+| Authorization | Current database roles, organization-scoped resources and generic 404 responses for foreign resources |
+| Logistics | Carrier/location list and create APIs; shipment/leg list, create, details and update APIs; carrier assignment and event history |
+| Business rules | Status transitions, completion conditions, route connectivity and known planned-time ordering, transactions and concurrent mutation locks |
+| Real-time | Authenticated Socket.IO subscriptions, tenant checks, post-commit shipment/leg notifications and lifecycle cleanup |
+| Verification | Vitest/Supertest unit and integration suites, optional real PostgreSQL tests, separate Docker smoke tests, typecheck and Oxlint |
+| CI | GitHub Actions checks and application/Docker builds on push to `main` |
+| Contracts | OpenAPI for implemented HTTP endpoints and focused documentation under `docs/` |
 
-- Node.js and npm.
-- Git.
-- Docker Compose.
-- Express.js with TypeScript.
-- `/health` endpoint.
-- TypeScript type checking.
-- TypeScript compilation.
+Organizations and users have schema and repository support, but there is no general management
+API or public registration. Initial administrator provisioning is restricted to LOCAL.
+Redis response caching, external provider clients, tracking APIs, notification APIs, image
+publication and remote deployments remain unimplemented. Hosting has not been selected.
+There is no distributed Socket.IO adapter or durable real-time event delivery.
 
-PostgreSQL 18 and Redis 8 configuration through Docker Compose, Knex connection, and Redis connection were subsequently provided as implementation instructions.
+Implementation presence does not establish the health of a deployed environment. Use the
+checks in `TESTING.md`, `DATABASE.md`, `DOCKER.md` and `DIAGNOSTICS.md` for verification.
+Database tests require a dedicated local database ending in `_test`; otherwise they are skipped.
 
-**Their successful implementation has not yet been confirmed.**
+## 20. Next incremental milestones
 
-Codex must inspect the actual repository before determining the next task.
+Implement and review these separately:
 
-## 20. First task for Codex
+1. Add Redis cache-aside support for one reference-data resource, with tenant-scoped keys,
+   TTLs, invalidation and failure behavior tests.
+2. Implement organization-scoped user administration and a provisioning workflow for DEV/PROD.
+3. Add external integrations one provider at a time, with normalized DTOs, timeouts and mocks.
+4. Define tracking ingestion and access rules before implementing tracking endpoints and events.
+5. Select hosting and configure image publication and DEV deployment; deploy to PROD only
+   with explicit approval.
 
-Inspect the repository and compare the implementation with this document.
-
-Identify:
-
-- Existing application structure.
-- Installed dependencies.
-- Environment configuration.
-- Docker Compose configuration.
-- PostgreSQL connectivity.
-- Redis connectivity.
-- TypeScript configuration.
-- Missing infrastructure components.
-
-Report the current state and propose the next small implementation milestone.
-
-Do not modify code during the initial inspection unless explicitly requested.
+Before each change, inspect the relevant implementation and agree on significant business or
+architectural decisions. This document combines implemented behavior and future scope; the
+status table above and focused module documentation identify what is currently available.

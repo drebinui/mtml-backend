@@ -19,6 +19,7 @@ import { ShipmentsService } from '../../src/modules/shipments/shipments.service'
 import { LocationsService } from '../../src/modules/locations/locations.service';
 import * as repository from '../../src/modules/shipments/shipments.repository';
 import { captureLogs } from '../helpers/log-capture';
+import type { PublishShipmentUpdate } from '../../src/modules/shipments/shipment-updates';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'test-only-access-secret-32-characters-long';
@@ -29,6 +30,7 @@ describe.skipIf(!databaseUrl)('shipments API with PostgreSQL', () => {
   let app: ReturnType<typeof createApp>;
   let admin: Actor, dispatcher: Actor, customer: Actor, otherAdmin: Actor;
   let origin: string, destination: string, foreignLocation: string;
+  const publish = vi.fn<PublishShipmentUpdate>();
   const schema = `shipments_test_${randomUUID().replaceAll('-', '')}`;
 
   async function actor(organizationId: string, role: 'admin' | 'dispatcher' | 'customer'): Promise<Actor> {
@@ -80,10 +82,11 @@ describe.skipIf(!databaseUrl)('shipments API with PostgreSQL', () => {
     [origin, destination, foreignLocation] = points.map((point) => point.id);
     app = createApp(captureLogs().logger, async () => true, {
       service: new AuthService(db, secret), secureCookie: false,
-    }, { shipments: new ShipmentsService(db), locations: new LocationsService(db) });
+    }, { shipments: new ShipmentsService(db, publish), locations: new LocationsService(db) });
   });
 
   beforeEach(async () => {
+    publish.mockReset();
     await db('shipment_events').delete();
     await db('shipments').delete();
   });
@@ -211,6 +214,19 @@ describe.skipIf(!databaseUrl)('shipments API with PostgreSQL', () => {
     await create().expect(500);
     expect(await db('shipments')).toHaveLength(0);
     expect(await db('shipment_events')).toHaveLength(0);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('publishes creation only after the shipment and history are visible outside the transaction', async () => {
+    const committed: Promise<unknown>[] = [];
+    publish.mockImplementation((update) => {
+      committed.push(db('shipments').where({ id: update.shipmentId }).first());
+      committed.push(db('shipment_events').where({ shipment_id: update.shipmentId }).first());
+    });
+    const response = await create().expect(201);
+    expect(publish).toHaveBeenCalledExactlyOnceWith({ event: 'shipment:updated',
+      organizationId: admin.organizationId, shipmentId: response.body.data.shipment.id });
+    for (const row of await Promise.all(committed)) expect(row).toBeDefined();
   });
 
   it('handles simultaneous duplicate creation without partial records', async () => {

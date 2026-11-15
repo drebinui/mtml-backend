@@ -12,6 +12,8 @@ import { ShipmentsService } from './modules/shipments/shipments.service';
 import { LocationsService } from './modules/locations/locations.service';
 import { CarriersService } from './modules/carriers/carriers.service';
 import { ShipmentLegsService } from './modules/shipment-legs/shipment-legs.service';
+import { findShipment } from './modules/shipments/shipments.repository';
+import { createShipmentSockets } from './websocket/shipment-sockets';
 
 let removeProcessHandlers = () => {};
 let lifecycle: ApplicationLifecycle | undefined;
@@ -22,15 +24,22 @@ const checkReadiness = createReadinessCheck({
   timeoutMs: env.READINESS_TIMEOUT_MS,
   logger,
 });
-lifecycle = createLifecycle({
-  server: createServer(createApp(logger, checkReadiness, {
-    service: new AuthService(db, env.JWT_ACCESS_SECRET), secureCookie: env.APP_ENV !== 'local',
+const auth = new AuthService(db, env.JWT_ACCESS_SECRET);
+const realtime = createShipmentSockets({
+  auth, logger,
+  hasShipment: async (organizationId, shipmentId) => Boolean(await findShipment(db, organizationId, shipmentId)),
+});
+const server = createServer(createApp(logger, checkReadiness, {
+    service: auth, secureCookie: env.APP_ENV !== 'local',
   }, {
-    shipments: new ShipmentsService(db),
+    shipments: new ShipmentsService(db, realtime.publish),
     locations: new LocationsService(db),
     carriers: new CarriersService(db),
-    shipmentLegs: new ShipmentLegsService(db),
-  })),
+    shipmentLegs: new ShipmentLegsService(db, realtime.publish),
+  }));
+realtime.attach(server);
+lifecycle = createLifecycle({
+  server,
   logger,
   port: env.PORT,
   startupTimeoutMs: env.STARTUP_TIMEOUT_MS,
@@ -41,6 +50,7 @@ lifecycle = createLifecycle({
   closeDatabase: () => db.destroy(),
   closeRedis,
   forceCloseRedis,
+  closeRealtime: realtime.close,
   exit: (code) => {
     removeProcessHandlers();
     process.exit(code);

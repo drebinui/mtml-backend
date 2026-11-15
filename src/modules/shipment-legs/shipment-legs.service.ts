@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { AppError } from '../../errors/app-error';
 import { findShipment, lockLocations, lockShipment as lockParent, recordEvent, routeLegs } from '../shipments/shipments.repository';
 import { assertValidRoute } from '../shipments/route-validation';
+import { ignoreShipmentUpdate, type PublishShipmentUpdate } from '../shipments/shipment-updates';
 import * as repository from './shipment-legs.repository';
 import type { CreateLeg, CreateLegEvent, LegStatus, ListLegs, UpdateLeg } from './shipment-legs.schema';
 
@@ -26,11 +27,11 @@ function legDto(row: repository.ShipmentLeg) {
 }
 
 export class ShipmentLegsService {
-  constructor(private readonly db: Knex) {}
+  constructor(private readonly db: Knex, private readonly publish: PublishShipmentUpdate = ignoreShipmentUpdate) {}
 
   async create(actor: { id: string; organizationId: string }, shipmentId: string, input: CreateLeg) {
     try {
-      return await this.db.transaction(async (trx) => {
+      const result = await this.db.transaction(async (trx) => {
         const shipment = await lockParent(trx, actor.organizationId, shipmentId);
         if (!shipment) throw new AppError('NOT_FOUND');
         if (shipment.status === 'COMPLETED' || shipment.status === 'CANCELLED') {
@@ -55,6 +56,8 @@ export class ShipmentLegsService {
         await repository.recordLegCreated(trx, leg, actor.id);
         return legDto(leg);
       });
+      this.publish({ event: 'leg:updated', organizationId: actor.organizationId, shipmentId, legId: result.id });
+      return result;
     } catch (error) {
       const failure = error as { code?: string; constraint?: string } | null;
       if (failure?.code === '23505' && failure.constraint === 'shipment_legs_shipment_sequence_unique') {
@@ -94,7 +97,7 @@ export class ShipmentLegsService {
   private async change(actor: { id: string; organizationId: string }, id: string, input: UpdateLeg,
     options: { description?: string | null; requireEvent?: boolean } = {}) {
     try {
-      return await this.db.transaction(async (trx) => {
+      const result = await this.db.transaction(async (trx) => {
         const found = await repository.findLeg(trx, actor.organizationId, id);
         if (!found) throw new AppError('NOT_FOUND');
         // Lock parent before child so concurrent shipment and leg updates use the same order.
@@ -154,6 +157,12 @@ export class ShipmentLegsService {
         }
         return { leg: legDto(updated), events };
       });
+      const scope = { organizationId: actor.organizationId, shipmentId: result.leg.shipmentId, legId: id };
+      this.publish({ event: 'leg:updated', ...scope });
+      if (result.events.some((event) => event.eventType === 'LEG_STATUS_CHANGED')) {
+        this.publish({ event: 'leg:status_changed', ...scope });
+      }
+      return result;
     } catch (error) {
       const failure = error as { code?: string; constraint?: string } | null;
       if (failure?.code === '23505' && failure.constraint === 'shipment_legs_shipment_sequence_unique') {

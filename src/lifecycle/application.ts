@@ -15,6 +15,7 @@ interface LifecycleOptions {
   closeDatabase: () => Promise<void>;
   closeRedis: () => Promise<void>;
   forceCloseRedis: () => void;
+  closeRealtime?: () => Promise<void>;
   exit: (code: number) => void;
 }
 
@@ -85,7 +86,7 @@ export function createLifecycle(options: LifecycleOptions) {
     state = 'stopping';
     if (wasStarting) startupAbort.abort();
     logger.info({ reason }, 'Application shutdown started');
-    const draining = closeHttp();
+    const draining = Promise.all([closeHttp(), options.closeRealtime?.()]);
 
     shutdownPromise = (async () => {
       try {
