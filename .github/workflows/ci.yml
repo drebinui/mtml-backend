@@ -9,9 +9,12 @@ permissions:
 
 jobs:
   checks:
-    name: Lint, test and build
+    name: Lint, test, build and publish
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
     services:
       postgres:
         image: postgres:18
@@ -66,4 +69,35 @@ jobs:
         run: npm run build
 
       - name: Build Docker image
-        run: docker build --target runtime --tag mtms-backend:ci .
+        run: |
+          docker build --platform linux/amd64 --target runtime --tag mtms-backend:ci \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish checked image to GHCR
+        run: |
+          repository="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          image="ghcr.io/${repository}"
+          tag="${image}:sha-${GITHUB_SHA}"
+          docker tag mtms-backend:ci "$tag"
+          docker push "$tag"
+          reference="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
+          if [[ "$reference" != "${image}@sha256:"* ]]; then
+            echo 'Could not resolve the published image digest.' >&2
+            exit 1
+          fi
+          {
+            printf '### Published DEV image\n\n'
+            printf 'Tag: `%s`\n\n' "$tag"
+            printf 'Set this value in the DEV server .env.dev file:\n\n'
+            printf '```dotenv\nBACKEND_IMAGE=%s\n```\n' "$reference"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

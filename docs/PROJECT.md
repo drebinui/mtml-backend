@@ -514,7 +514,9 @@ Production environment.
 - Monitoring and backups.
 - Controlled deployments and rollback procedures.
 
-The exact hosting provider has not yet been selected.
+The initial DEV target is a Hetzner VPS. A private, loopback-only Compose configuration
+and manual SSH-tunnel runbook are available in `DEPLOYMENT.md`; public HTTPS and automated
+deployment remain future work. PROD hosting is not finalized.
 
 ## 12. Configuration
 
@@ -624,9 +626,10 @@ The GitHub Actions workflow runs on pushes to `main` and executes:
 4. Run tests with temporary PostgreSQL 18 and Redis 8 services.
 5. Build application.
 6. Build Docker image.
+7. Publish the checked image to GHCR with a commit SHA tag and record its digest.
 
-The Docker image is built for validation only. Pull request events and other branches do not
-trigger the current workflow. Image publication and DEV/PROD deployment are not configured.
+The same built image is published for manual deployment. Pull request events and other
+branches do not trigger the current workflow. Automated DEV/PROD deployment is not configured.
 See `CI.md` for the current setup. Future deployment must promote the same tested image from
 DEV to PROD; PROD requires explicit approval.
 
@@ -760,7 +763,7 @@ The repository includes the following implemented components:
 | Real-time | Authenticated Socket.IO subscriptions, tenant checks, post-commit shipment/leg notifications and lifecycle cleanup |
 | Verification | Vitest/Supertest unit and integration suites, optional real PostgreSQL tests, separate Docker smoke tests, typecheck and Oxlint |
 | Caching | Redis cache-aside for carrier/location lists, configurable TTL, scoped invalidation, validation and failure fallback |
-| CI | GitHub Actions checks and application/Docker builds on push to `main` |
+| CI | GitHub Actions checks, application/Docker builds and GHCR publication on push to `main` |
 | Contracts | OpenAPI for implemented HTTP endpoints and focused documentation under `docs/` |
 
 User creation/listing and public signup for a new company's `admin` are implemented. General
@@ -768,7 +771,8 @@ organization management and user updates/deletion are not. Signup cannot choose 
 an existing company. Initial administrator bootstrap is LOCAL-only and can explicitly create a
 `super_admin` in an empty database. Existing company administrators are never promoted automatically.
 Caching for shipments/external providers, external provider clients, tracking APIs, notification
-APIs, image publication and remote deployments remain unimplemented. Hosting has not been selected.
+APIs and automated remote deployment remain unimplemented. Initial DEV configuration and a
+manual deployment runbook target Hetzner; an actual remote deployment has not been verified.
 There is no distributed Socket.IO adapter or durable real-time event delivery.
 
 Implementation presence does not establish the health of a deployed environment. Use the
@@ -785,7 +789,7 @@ Implement and review these separately:
    user creation/listing and the two administrator scopes are implemented.
 3. Add external integrations one provider at a time, with normalized DTOs, timeouts and mocks.
 4. Define tracking ingestion and access rules before implementing tracking endpoints and events.
-5. Select hosting and configure image publication and DEV deployment; deploy to PROD only
+5. Verify GHCR publication and DEV deployment, then configure HTTPS and backups; deploy to PROD only
    with explicit approval.
 
 Before each change, inspect the relevant implementation and agree on significant business or

@@ -57,6 +57,9 @@ must be injected when starting a container.
 
 ## DEV and PROD
 
+For the standalone private DEV Compose setup without a domain, see
+[`DEPLOYMENT.md`](DEPLOYMENT.md). It binds the API to loopback and uses an SSH tunnel.
+
 Build and tag an image once, validate it in DEV, then promote the same image digest to PROD.
 Use `NODE_ENV=production` in both environments and set `APP_ENV=dev` or `APP_ENV=prod`.
 Provide independent `DATABASE_URL`, `REDIS_URL`, `JWT_ACCESS_SECRET` and other required settings through

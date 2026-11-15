@@ -10,7 +10,11 @@ The Ubuntu runner uses Node.js 24, matching the Dockerfile, and executes these s
 3. Run `npm run typecheck` for application and test sources.
 4. Run `npm test` with `TEST_DATABASE_URL` and `TEST_REDIS_URL` set to temporary PostgreSQL 18 and Redis 8 services.
 5. Run `npm run build`.
-6. Build the Dockerfile's `runtime` target as `mtms-backend:ci`.
+6. Build the Dockerfile's `runtime` target for `linux/amd64` as `mtms-backend:ci`,
+   with OCI source-repository and commit labels.
+7. Authenticate to GHCR using the built-in `GITHUB_TOKEN` and publish that same image
+   as `ghcr.io/<lowercase-owner>/<lowercase-repository>:sha-<full-commit-sha>`.
+8. Write the published immutable digest reference to the workflow run summary.
 
 Any failed step fails the job and prevents subsequent steps from running. View results
 and step logs in the repository's **Actions** tab on GitHub.
@@ -25,7 +29,35 @@ restricted to keys written by the tests. HTTP dependency probes remain injected.
 The Docker build also runs its existing checks internally. Its external PostgreSQL and Redis
 tests are skipped inside the build; the preceding workflow test step runs them against real services.
 Docker smoke tests (`npm run test:docker`) remain a separate local check.
-The image is used for build validation and is not uploaded or deployed.
+Publication only runs after all checks and the image build succeed. It tags and pushes
+the existing image without rebuilding it. There is no `latest` tag or automatic deployment.
+The SHA tag identifies the source commit; tags can be replaced on a rerun, so deployment
+must use the digest from that specific run's summary. This image targets an x86_64 VPS;
+ARM hosts require a separate reviewed platform change.
+
+## GHCR access and first publication
+
+The publishing job requests `contents: read` and `packages: write`. The workflow uses
+the automatically provided `GITHUB_TOKEN`; no personal publisher token, server SSH key,
+DEV password or other repository secret is required. Credentials are passed via standard
+input and the job logs out even after failure.
+
+Push the reviewed configuration to `main` to trigger CI. After a successful run, open
+the run's **Summary** and copy its `BACKEND_IMAGE=ghcr.io/...@sha256:...` value into
+the protected `.env.dev` on the server. The VPS only needs an expiring personal access
+token (classic) with `read:packages` and access to the package for private pulls.
+See [`DEPLOYMENT.md`](DEPLOYMENT.md) for login and deployment commands.
+
+New GHCR packages are private by default. Verify the package remains private under
+the owner/organization's **Packages** settings, particularly if that name already existed.
+Do not change visibility to public to resolve permission problems. If publishing fails
+with a permission error, check organization package creation policies and the package's
+Actions access: this repository must be allowed to write to the package. The source label
+links newly published images to the repository; an existing package may need access
+configured manually.
+
+See [GitHub's publication guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
+and [GHCR authentication and permissions](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
 
 ## Local linting
 
