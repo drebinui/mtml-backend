@@ -45,7 +45,7 @@ const server = createServer(createApp(logger, checkReadiness, {
     locations: new LocationsService(db, referenceCache),
     carriers: new CarriersService(db, referenceCache),
     shipmentLegs: new ShipmentLegsService(db, realtime.publish),
-  }));
+  }, env.TRUST_PROXY_IPS));
 realtime.attach(server);
 lifecycle = createLifecycle({
   server,

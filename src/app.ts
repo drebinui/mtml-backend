@@ -26,8 +26,10 @@ export function createApp(
     shipments?: ShipmentsService; locations?: LocationsService;
     carriers?: CarriersService; shipmentLegs?: ShipmentLegsService; users?: UsersService;
   } = {},
+  trustedProxyIps: string[] = [],
 ) {
   const app = express();
+  app.set('trust proxy', trustedProxyIps.length ? trustedProxyIps : false);
 
   app.use(requestLogging(logger));
   app.use(express.json());

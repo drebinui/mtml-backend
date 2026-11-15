@@ -3,7 +3,10 @@
 No additional hosting service is required. Run `backup-to-mac.sh` on the Mac to export
 the remote PostgreSQL database and deployment configuration, download them over SSH,
 verify SHA-256 checksums and save an AES-256 encrypted disk image. The image contains
-`database.dump`, `.env.dev`, `compose.dev.yaml`, a UTC start timestamp and checksums.
+`database.dump`, `.env.dev`, `compose.dev.yaml`, `Caddyfile`, `compose.https.yaml`, a UTC
+start timestamp and checksums. Both HTTPS files are required even if the exporter was
+previously installed before HTTPS: update the installed exporter and the Mac script
+together. A missing/empty HTTPS file aborts the export rather than producing a partial backup.
 Redis is a disposable cache. The scripts use macOS's built-in `hdiutil`, SSH, tar and
 checksum utilities; PostgreSQL tools run in the existing PostgreSQL 18 container.
 
@@ -72,7 +75,7 @@ shares that computer's loss risk, so keep another copy on an external disk when 
 
 ## 3. Verify recovery
 
-Open the `.dmg` in Finder, enter its password, and check that all five files are present.
+Open the `.dmg` in Finder, enter its password, and check that all seven files are present.
 `.env.dev` is hidden in Finder; Command-Shift-period toggles hidden files. With the image
 mounted as `/Volumes/MTMS-DEV-Backup`, run on the Mac:
 
@@ -110,11 +113,15 @@ hdiutil detach /Volumes/MTMS-DEV-Backup
 ```
 
 A readable archive or valid checksum alone is not a restoration test. Full disaster
-recovery also needs a newly configured VPS, restored `.env.dev`/Compose with protected
+recovery also needs a newly configured VPS, restored `.env.dev`/Compose/Caddyfile with protected
 permissions, PostgreSQL credentials/owner recreated, the dump restored before starting
 the recorded application image, renewed GHCR read access, and API/auth/tenant checks.
 Other databases and cluster-wide roles are outside this dump; Compose recreates the
 current `mtms_dev` owner. Keep the tested image digest accessible in GHCR.
+Caddy's certificate volumes are not copied; keep the existing volumes during ordinary
+updates. On a replacement VPS, Caddy can obtain new certificates using restored DNS/domain
+settings and reachable ports 80/443. Restore `DEV_API_DOMAIN` and the proxy network/IP
+settings together with both Compose files.
 
 References: [PostgreSQL archives](https://www.postgresql.org/docs/18/app-pgdump.html),
 [pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html),

@@ -44,7 +44,7 @@ echo 'Downloading the database and configuration export.'
 scp "${ssh_options[@]}" "$target:$remote_dir/backup.tar" "$work/backup.tar"
 mkdir -m 700 "$work/payload"
 tar -xf "$work/backup.tar" -C "$work/payload" \
-  database.dump .env.dev compose.dev.yaml created-at.txt SHA256SUMS
+  database.dump .env.dev compose.dev.yaml Caddyfile compose.https.yaml created-at.txt SHA256SUMS
 (cd "$work/payload" && shasum -a 256 -c SHA256SUMS)
 
 mkdir -p "$destination"

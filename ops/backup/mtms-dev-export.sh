@@ -20,17 +20,23 @@ mkdir -m 700 "$export_dir/payload"
 payload="$export_dir/payload"
 
 cd "$deploy_dir"
+for file in .env.dev compose.dev.yaml Caddyfile compose.https.yaml; do
+  if [[ ! -s "$file" ]]; then
+    echo "Required DEV backup file is missing or empty: $file" >&2
+    exit 1
+  fi
+done
 compose=(docker compose --env-file .env.dev -f compose.dev.yaml)
 date -u +%FT%TZ > "$payload/created-at.txt"
 "${compose[@]}" exec -T postgres pg_dump -U mtms_dev -d mtms_dev -Fc \
   > "$payload/database.dump"
 test -s "$payload/database.dump"
 "${compose[@]}" exec -T postgres pg_restore --list < "$payload/database.dump" > /dev/null
-cp .env.dev compose.dev.yaml "$payload/"
+cp .env.dev compose.dev.yaml Caddyfile compose.https.yaml "$payload/"
 (
   cd "$payload"
-  sha256sum database.dump .env.dev compose.dev.yaml created-at.txt > SHA256SUMS
-  tar -cf "$export_dir/backup.tar" database.dump .env.dev compose.dev.yaml created-at.txt SHA256SUMS
+  sha256sum database.dump .env.dev compose.dev.yaml Caddyfile compose.https.yaml created-at.txt > SHA256SUMS
+  tar -cf "$export_dir/backup.tar" database.dump .env.dev compose.dev.yaml Caddyfile compose.https.yaml created-at.txt SHA256SUMS
 )
 rm -rf -- "$payload"
 chown "$SUDO_UID:$SUDO_GID" "$export_dir/backup.tar" "$export_dir"

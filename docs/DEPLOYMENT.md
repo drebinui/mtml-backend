@@ -1,9 +1,11 @@
-# Manual DEV deployment without a domain
+# Manual DEV deployment
 
 This runbook targets one Linux VPS with Docker Engine and the Compose plugin, at least
 4 GB RAM, and working SSH key access for a sudo-enabled administrator. It uses the
 standalone `compose.dev.yaml`; never merge it with the LOCAL `compose.yaml`.
 No commands here deploy to PROD.
+Sections 1–6 describe the initial loopback-only deployment. For the current public DEV
+domain, apply the HTTPS/proxy section below and use both DEV Compose files.
 
 The backend binds only to host `127.0.0.1:3000`. PostgreSQL 18 and Redis 8 have no
 published ports and share an internal Docker network with the backend. Only the backend
@@ -183,8 +185,75 @@ Infrastructure image upgrades require separate review and a backup, not an incid
 
 ## Next steps
 
-Verify the first CI image publication, then add domain/DNS and Caddy HTTPS. When adding Caddy,
-review Express proxy trust, client IP rate limiting and secure cookie behavior. Preserve
-database/cache network isolation. Add off-server backups, restore drills and monitoring
-before treating DEV as durable. This configuration is a private DEV preparation stage,
-not a public HTTPS deployment or an approved PROD deployment.
+For public DEV access, apply the HTTPS/proxy configuration below. Preserve database/cache
+network isolation, run the manual off-server backups and restore drills, and add monitoring.
+Automated deployment and PROD hosting remain separate work.
+
+## HTTPS and trusted proxy configuration
+
+Use `compose.https.yaml` together with `compose.dev.yaml`. Its Caddy service accepts public
+HTTP/HTTPS and shares a dedicated `proxy` network with the backend. Caddy is fixed at
+`172.30.88.2`, the backend at `172.30.88.3`, in `172.30.88.0/29`. Caddy is not connected to
+the database network. Only its exact IP is in the backend's `TRUST_PROXY_IPS` allowlist.
+The network permits outbound traffic for certificate issuance. Existing backend outbound
+and database networks are preserved. The host API port remains loopback-only for SSH access.
+
+`TRUST_PROXY_IPS` is an optional comma-separated list of literal IPv4/IPv6 addresses, up to
+16 entries. Empty/missing trusts no proxies. Boolean values, hop counts, hostnames, broad
+subnets and Express shorthand names are rejected. Configure it before request middleware.
+Express accepts forwarded client/protocol/host metadata only from the configured peer.
+Caddy's standard reverse proxy behavior replaces untrusted incoming forwarded metadata.
+An SSH/direct request to the loopback backend cannot spoof its IP using these headers.
+Do not put a CDN in front without separately reviewing that additional trust boundary.
+
+To upgrade an existing HTTPS DEV deployment:
+
+1. Make a current backup using the installed exporter/Mac script before changing files.
+   Record the existing image digest. Privately preserve the existing Compose files,
+   Caddyfile and env file for rollback.
+2. Commit/push the application changes and wait for CI/GHCR publication. Use the resulting
+   digest, never a mutable tag. No database migration is required for this change.
+3. Copy `Caddyfile`, `compose.https.yaml` and `ops/backup/mtms-dev-export.sh` to
+   `/opt/mtms-dev/` on the server. Keep the existing `.env.dev` and volumes.
+4. Edit `.env.dev`: set the new `BACKEND_IMAGE` digest and add
+   `DEV_API_DOMAIN=api.dev.mtmls.online` (or the actual DEV hostname, without a scheme).
+5. Check existing Docker subnets before creating the proxy network:
+
+   ```bash
+   sudo docker network inspect $(sudo docker network ls -q) \
+     --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'
+   ```
+
+   If `172.30.88.0/29` overlaps an existing network, choose an unused private subnet and
+   adjust its subnet, Caddy/backend static IPs and `TRUST_PROXY_IPS` together. Do not delete
+   existing data networks to resolve an overlap.
+6. In `/opt/mtms-dev`, define the HTTPS helper and apply the new configuration:
+
+   ```bash
+   dc() {
+     sudo docker compose --env-file .env.dev -f compose.dev.yaml -f compose.https.yaml "$@"
+   }
+   dc config --quiet
+   dc pull backend
+   dc up -d --wait --wait-timeout 120 backend caddy
+   ```
+
+   Updating networks recreates backend/Caddy and briefly interrupts HTTP and sockets.
+   Use both Compose files for future backend updates so the trust/network settings persist.
+   Preserve the same Compose project name and Caddy volumes to retain existing certificates.
+7. Update the root-owned exporter:
+
+   ```bash
+   sudo install -o root -g root -m 700 /opt/mtms-dev/mtms-dev-export.sh /usr/local/sbin/mtms-dev-export
+   ```
+
+   On the Mac, use the updated `backup-to-mac.sh`. New images include both HTTPS files
+   and their checksums. Old backups remain usable for their original pre-HTTPS contents.
+8. Verify `https://api.dev.mtmls.online/health` and `/ready`, then login/refresh and Socket.IO.
+   The proxy/rate-limit tests cover distinct clients and forged forwarded headers without
+   adding a public IP-debug endpoint. Create a fresh backup and check that both HTTPS files
+   exist and all checksums verify in the mounted image.
+
+For rollback, restore the recorded backend image and previous HTTPS files/settings, then
+apply both Compose files again. Leave volumes intact. A standalone `compose.dev.yaml`
+startup intentionally trusts no proxies, so do not use it alone for an HTTPS update.

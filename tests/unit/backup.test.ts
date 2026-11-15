@@ -16,6 +16,8 @@ function fixture() {
   for (const name of ['bin', 'deploy', 'exports', 'temporary']) mkdirSync(join(root, name));
   writeFileSync(join(root, 'deploy/.env.dev'), 'JWT_ACCESS_SECRET=test-secret-never-log\n');
   writeFileSync(join(root, 'deploy/compose.dev.yaml'), 'services: {}\n');
+  writeFileSync(join(root, 'deploy/Caddyfile'), 'api.dev.example.invalid { reverse_proxy backend:3000 }\n');
+  writeFileSync(join(root, 'deploy/compose.https.yaml'), 'services: { caddy: { image: "caddy:2-alpine" } }\n');
   writeFileSync(join(root, 'key'), 'mock-ssh-key');
   const mock = `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -32,14 +34,19 @@ if (name === 'uname') console.log('Darwin');
 if (name === 'uuidgen') console.log('${id}');
 if (name === 'scp') {
   const archive = fs.readFileSync(process.env.MOCK_ARCHIVE);
-  if (process.env.MOCK_FAILURE === 'checksum') {
-    const offset = archive.indexOf('mock PostgreSQL archive');
+  if (['checksum', 'https-checksum'].includes(process.env.MOCK_FAILURE)) {
+    const offset = archive.indexOf(process.env.MOCK_FAILURE === 'checksum'
+      ? 'mock PostgreSQL archive' : 'api.dev.example.invalid');
     archive[offset] = archive[offset] ^ 1;
   }
   fs.writeFileSync(args.at(-1), archive);
 }
 if (operation === 'create') {
   if (!args.includes('AES-256')) process.exit(1);
+  const payload = args[args.indexOf('-srcfolder') + 1];
+  for (const file of ['Caddyfile', 'compose.https.yaml']) {
+    if (!fs.existsSync(path.join(payload, file))) process.exit(2);
+  }
   fs.writeFileSync(args.at(-1), 'mock encrypted disk image');
 }
 const checksum = file => require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -104,6 +111,16 @@ describe('DEV backups to Mac', () => {
     expect(readdirSync(env.MTMS_EXPORT_ROOT)).toEqual([]);
   });
 
+  it.each(['Caddyfile', 'compose.https.yaml'])('rejects incomplete HTTPS backups missing %s', (file) => {
+    const { run, env } = fixture();
+    rmSync(join(env.MTMS_DEPLOY_DIR, file));
+    const result = run('ops/backup/mtms-dev-export.sh', [id]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`Required DEV backup file is missing or empty: ${file}`);
+    expect(readdirSync(env.MTMS_EXPORT_ROOT)).toEqual([]);
+    expect(existsSync(env.MOCK_LOG)).toBe(false);
+  });
+
   it('rejects unsafe identifiers before creating an export', () => {
     const { run, env } = fixture();
     expect(run('ops/backup/mtms-dev-export.sh', ['../bad']).status).toBe(2);
@@ -122,7 +139,7 @@ describe('DEV backups to Mac', () => {
     expect(result.stdout + result.stderr).not.toContain('test-secret-never-log');
   }, 20000);
 
-  it.each(['scp', 'checksum', 'create', 'verify'])('does not report a backup when %s fails', (failure) => {
+  it.each(['scp', 'checksum', 'https-checksum', 'create', 'verify'])('does not report a backup when %s fails', (failure) => {
     const { run, env } = fixture();
     expect(run('ops/backup/mtms-dev-export.sh', [id]).status).toBe(0);
     const result = run('ops/backup/backup-to-mac.sh', [], failure);
@@ -131,8 +148,8 @@ describe('DEV backups to Mac', () => {
     expect(readdirSync(env.TMPDIR)).toEqual([]);
     if (existsSync(env.MTMS_BACKUP_DIR)) expect(readdirSync(env.MTMS_BACKUP_DIR)).toEqual([]);
     const operations = readFileSync(env.MOCK_LOG, 'utf8').trim().split('\n');
-    expect(operations).toContain(failure === 'checksum' ? 'shasum' : failure);
-    if (failure === 'scp' || failure === 'checksum') expect(operations).not.toContain('create');
+    expect(operations).toContain(['checksum', 'https-checksum'].includes(failure) ? 'shasum' : failure);
+    if (['scp', 'checksum', 'https-checksum'].includes(failure)) expect(operations).not.toContain('create');
     if (failure === 'create') expect(operations).not.toContain('verify');
   }, 20000);
 });

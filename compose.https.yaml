@@ -1,0 +1,40 @@
+# Apply with compose.dev.yaml. Only Caddy's fixed address is trusted by Express.
+services:
+  backend:
+    environment:
+      TRUST_PROXY_IPS: "172.30.88.2"
+    networks:
+      proxy:
+        ipv4_address: 172.30.88.3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      DEV_API_DOMAIN: ${DEV_API_DOMAIN:?Set DEV_API_DOMAIN in .env.dev}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      proxy:
+        ipv4_address: 172.30.88.2
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.30.88.0/29
+
+volumes:
+  caddy_data:
+  caddy_config:

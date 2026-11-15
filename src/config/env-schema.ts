@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isIP } from 'node:net';
 
 const optionalValue = z.preprocess(
   (value) => value === '' ? undefined : value,
@@ -29,6 +30,9 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_ENV: z.enum(['local', 'dev', 'prod']).default('local'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  TRUST_PROXY_IPS: z.string().default('').transform((value) => value.trim() === ''
+    ? [] : value.split(',').map((ip) => ip.trim()))
+    .pipe(z.array(z.string().refine((ip) => isIP(ip) !== 0)).max(16)),
   STARTUP_TIMEOUT_MS: integerSetting(1, 15000),
   SHUTDOWN_TIMEOUT_MS: integerSetting(1, 10000),
   READINESS_TIMEOUT_MS: integerSetting(1, 2000),

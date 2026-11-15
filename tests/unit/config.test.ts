@@ -31,6 +31,18 @@ describe('environment validation', () => {
     expect(parseEnv({ ...connections, PORT: '4000' }).PORT).toBe(4000);
   });
 
+  it('trusts no proxies by default and accepts explicit IPv4/IPv6 addresses', () => {
+    expect(parseEnv(connections).TRUST_PROXY_IPS).toEqual([]);
+    expect(parseEnv({ ...connections, TRUST_PROXY_IPS: '  ' }).TRUST_PROXY_IPS).toEqual([]);
+    expect(parseEnv({ ...connections, TRUST_PROXY_IPS: '172.30.88.2, ::1' }).TRUST_PROXY_IPS)
+      .toEqual(['172.30.88.2', '::1']);
+  });
+
+  it.each(['true', '1', 'loopback', '0.0.0.0/0', 'caddy', '172.30.88.2,', 'not-an-ip'])
+    ('rejects proxy configuration other than explicit IPs: %s', (value) => {
+      expect(() => parseEnv({ ...connections, TRUST_PROXY_IPS: value })).toThrow('TRUST_PROXY_IPS');
+    });
+
   it.each([
     ['NODE_ENV', 'invalid'], ['APP_ENV', 'staging'],
     ['LOG_LEVEL', 'verbose'],
