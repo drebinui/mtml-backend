@@ -10,6 +10,7 @@ COPY src ./src
 COPY tests ./tests
 COPY ops/backup/ ./ops/backup/
 COPY ops/deploy/ ./ops/deploy/
+COPY ops/monitor/ ./ops/monitor/
 RUN npm run typecheck && npm test && npm run build \
     && mkdir -p dist/database/migrations
 

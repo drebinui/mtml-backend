@@ -766,7 +766,8 @@ The repository includes the following implemented components:
 | CI | GitHub Actions checks, application/Docker builds and GHCR publication on push to `main` |
 | DEV backups | Manual SSH exports to encrypted Mac disk images, including HTTPS configuration, failure-path tests and an isolated restore runbook |
 | Reverse proxy | Optional explicit IP allowlist in Express; DEV Caddy uses a dedicated network and a fixed trusted address |
-| DEV deployment | `sudo mtms-deploy` resolves the checked GHCR `dev` channel, saves a local before-state backup, applies migrations and waits for backend readiness; installation pending |
+| DEV deployment | `sudo mtms-deploy` resolves the checked GHCR `dev` channel, saves a local before-state backup, applies migrations and waits for backend readiness; operator reports working |
+| Monitoring | Disabled-by-default PROD profile, frontend/API email monitoring runbook and systemd host checks; requires future PROD offsite backup job and explicit activation. DEV checks remain manual |
 | Contracts | OpenAPI for implemented HTTP endpoints and focused documentation under `docs/` |
 
 User creation/listing and public signup for a new company's `admin` are implemented. General

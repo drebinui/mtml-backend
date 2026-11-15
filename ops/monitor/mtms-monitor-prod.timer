@@ -1,0 +1,12 @@
+[Unit]
+Description=Check MTMS PROD host resources every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+RandomizedDelaySec=5s
+Unit=mtms-monitor-prod.service
+
+[Install]
+WantedBy=timers.target

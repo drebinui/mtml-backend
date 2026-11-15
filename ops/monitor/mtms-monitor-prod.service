@@ -1,0 +1,17 @@
+[Unit]
+Description=MTMS PROD host resources and offsite backup monitoring
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/local/sbin/mtms-monitor-prod
+TimeoutStartSec=45s
+StateDirectory=mtms-monitor-prod
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

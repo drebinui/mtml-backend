@@ -52,6 +52,10 @@ arguments, source code or chat. Forgetting it prevents recovery.
 
 Success prints the full path under `~/MTMS-Backups/`, with a timestamp and UUID in the
 filename. A complete image is moved there only after checksum and disk-image checks pass.
+These are DEV backups. The Mac script does not update any production monitoring marker.
+Future PROD monitoring requires a separate verified offsite backup job as described in
+[`MONITORING.md`](MONITORING.md); neither DEV Mac copies nor local deployment dumps count
+as a successful production offsite backup.
 There is no automatic expiry of older copies. Keep enough free disk space for the download,
 extracted dump and encrypted image, and delete old copies manually only after testing a
 newer one. Never store backups inside the Git repository.

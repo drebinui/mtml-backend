@@ -188,6 +188,10 @@ Infrastructure image upgrades require separate review and a backup, not an incid
 For public DEV access, apply the HTTPS/proxy configuration below. Preserve database/cache
 network isolation, run the manual off-server backups and restore drills, and add monitoring.
 Automated deployment and PROD hosting remain separate work.
+Automated monitoring is deferred to PROD; DEV continues with manual endpoint/resource
+checks and Mac backups. The future production-only setup, including frontend/API checks,
+host heartbeats and offsite backup freshness, is in [`MONITORING.md`](MONITORING.md).
+Do not apply its PROD installation/activation commands to this DEV server.
 
 ## HTTPS and trusted proxy configuration
 

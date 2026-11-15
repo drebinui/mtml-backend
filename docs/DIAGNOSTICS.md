@@ -57,3 +57,5 @@ The application factory without injected dependencies intentionally returns 503 
 
 Use `/ready` to decide whether a load balancer should route traffic. The endpoint alone does
 not configure traffic routing or reject all business requests; configure probes in hosting.
+Future external HTTPS/email monitoring for PROD frontend/API and the independent host
+timer are documented in [`MONITORING.md`](MONITORING.md). DEV checks remain manual.

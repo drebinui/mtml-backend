@@ -27,6 +27,7 @@ const name = path.basename(process.argv[1]);
 let operation = name;
 if (name === 'docker') operation = args.includes('pg_dump') ? 'dump' : 'validate';
 if (name === 'hdiutil') operation = args[0];
+if (name === 'ssh' && args.some(arg => arg.includes('.last-successful-mac-backup'))) operation = 'confirm-backup';
 fs.appendFileSync(process.env.MOCK_LOG, operation + '\\n');
 if (operation === process.env.MOCK_FAILURE) process.exit(1);
 if (operation === 'dump') process.stdout.write('mock PostgreSQL archive');
@@ -133,6 +134,8 @@ describe('DEV backups to Mac', () => {
     const result = run('ops/backup/backup-to-mac.sh', []);
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(env.MOCK_LOG, 'utf8')).toContain('shasum\ncreate\nverify\n');
+    const operations = readFileSync(env.MOCK_LOG, 'utf8').trim().split('\n');
+    expect(operations).not.toContain('confirm-backup');
     expect(readdirSync(env.MTMS_BACKUP_DIR)).toHaveLength(1);
     expect(readdirSync(env.MTMS_BACKUP_DIR)[0]).toMatch(/\.dmg$/);
     expect(readdirSync(env.TMPDIR)).toEqual([]);
@@ -151,5 +154,7 @@ describe('DEV backups to Mac', () => {
     expect(operations).toContain(['checksum', 'https-checksum'].includes(failure) ? 'shasum' : failure);
     if (['scp', 'checksum', 'https-checksum'].includes(failure)) expect(operations).not.toContain('create');
     if (failure === 'create') expect(operations).not.toContain('verify');
+    expect(operations).not.toContain('confirm-backup');
   }, 20000);
+
 });
