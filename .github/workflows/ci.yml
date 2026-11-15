@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# Serialize publication of the mutable DEV channel.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   checks:
     name: Lint, test, build and publish
@@ -94,10 +99,13 @@ jobs:
             exit 1
           fi
           reference="${image}@${digest}"
+          docker tag mtms-backend:ci "${image}:dev"
+          docker push "${image}:dev"
           {
             printf '### Published DEV image\n\n'
             printf 'Tag: `%s`\n\n' "$tag"
-            printf 'Set this value in the DEV server .env.dev file:\n\n'
+            printf 'Deploy on the DEV server: `sudo mtms-deploy`\n\n'
+            printf 'Image reference for initial setup or manual recovery:\n\n'
             printf '```dotenv\nBACKEND_IMAGE=%s\n```\n' "$reference"
           } >> "$GITHUB_STEP_SUMMARY"
 

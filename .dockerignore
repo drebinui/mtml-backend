@@ -13,6 +13,8 @@
 !ops/backup/
 !ops/backup/mtms-dev-export.sh
 !ops/backup/backup-to-mac.sh
+!ops/deploy/
+!ops/deploy/mtms-deploy.sh
 
 # Keep secrets excluded even if they appear inside an allowed directory.
 **/.env*

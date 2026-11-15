@@ -14,7 +14,8 @@ The Ubuntu runner uses Node.js 24, matching the Dockerfile, and executes these s
    with OCI source-repository and commit labels.
 7. Authenticate to GHCR using the built-in `GITHUB_TOKEN` and publish that same image
    as `ghcr.io/<lowercase-owner>/<lowercase-repository>:sha-<full-commit-sha>`.
-8. Write the published immutable digest reference to the workflow run summary.
+8. Publish the same image as `:dev` for the server's `sudo mtms-deploy` command, then
+   write the immutable digest reference to the workflow run summary.
 
 Any failed step fails the job and prevents subsequent steps from running. View results
 and step logs in the repository's **Actions** tab on GitHub.
@@ -33,7 +34,9 @@ Publication only runs after all checks and the image build succeed. It tags and 
 the existing image without rebuilding it. After pushing, Buildx reads the manifest digest
 directly from GHCR; local image `RepoDigests` are not used because they may not contain
 the pushed reference with the runner's image store. The digest must be a valid SHA-256
-before a deployment reference is written. There is no `latest` tag or automatic deployment.
+before the `dev` channel is updated. There is no `latest` tag or automatic deployment.
+Workflow concurrency serializes publication for each branch; the `dev` tag means the most
+recently published checked image. The server resolves it to a digest before deploying.
 The SHA tag identifies the source commit; tags can be replaced on a rerun, so deployment
 must use the digest from that specific run's summary. This image targets an x86_64 VPS;
 ARM hosts require a separate reviewed platform change.
@@ -45,9 +48,9 @@ the automatically provided `GITHUB_TOKEN`; no personal publisher token, server S
 DEV password or other repository secret is required. Credentials are passed via standard
 input and the job logs out even after failure.
 
-Push the reviewed configuration to `main` to trigger CI. After a successful run, open
-the run's **Summary** and copy its `BACKEND_IMAGE=ghcr.io/...@sha256:...` value into
-the protected `.env.dev` on the server. The VPS only needs an expiring personal access
+Push the reviewed configuration to `main` to trigger CI. After a successful run, use
+`sudo mtms-deploy` on the configured DEV server. The run's **Summary** also provides
+`BACKEND_IMAGE=ghcr.io/...@sha256:...` for initial setup and manual recovery. The VPS only needs an expiring personal access
 token (classic) with `read:packages` and access to the package for private pulls.
 See [`DEPLOYMENT.md`](DEPLOYMENT.md) for login and deployment commands.
 

@@ -257,3 +257,56 @@ To upgrade an existing HTTPS DEV deployment:
 For rollback, restore the recorded backend image and previous HTTPS files/settings, then
 apply both Compose files again. Leave volumes intact. A standalone `compose.dev.yaml`
 startup intentionally trusts no proxies, so do not use it alone for an HTTPS update.
+
+## Single-command application updates
+
+Once the DEV stack is running, install `ops/deploy/mtms-deploy.sh` once. From the Mac:
+
+```bash
+scp -i ~/.ssh/basic_ed25519 ops/deploy/mtms-deploy.sh andrei@2.29.195.177:/opt/mtms-dev/
+```
+
+On the server:
+
+```bash
+sudo install -o root -g root -m 750 /opt/mtms-dev/mtms-deploy.sh /usr/local/sbin/mtms-deploy
+```
+
+For each release, wait for successful CI publication and execute on the server:
+
+```bash
+sudo mtms-deploy
+```
+
+No arguments or env-file edits are required. CI publishes the checked image as `:dev`.
+The command resolves that tag once to an immutable digest and deploys exactly that digest,
+even if CI updates the tag during deployment. The existing `.env.dev` identifies the
+repository and current image through its single unquoted `BACKEND_IMAGE` digest entry.
+Root Docker must already have GHCR read access and the Buildx plugin. JSON is parsed with
+Node.js in a network-isolated container from the installed backend image; no host Node.js
+installation is needed. A missing tag, registry error or failed pull happens before downtime.
+If the selected digest is already current, only readiness is checked and nothing restarts.
+This is a DEV-only command, not a production deployment mechanism.
+
+The script takes an exclusive deployment lock, validates both Compose files, resolves the
+DEV channel and pulls the pinned image. It briefly stops the backend and saves a full database dump plus `.env.dev`,
+both Compose files and `Caddyfile` in a root-only directory under `/var/backups/mtms-dev/`.
+It checks the archive listing before marking the backup complete. It then runs reviewed
+Knex migrations from the requested image, starts that image and waits for the readiness
+healthcheck. Only after successful startup does it atomically update `BACKEND_IMAGE` in
+`.env.dev`, preserving the file owner and restricting permissions to 600. A new server
+shell or manually editing the digest is no longer required for ordinary releases.
+
+Review migrations before deploying: this command runs Knex `latest` on every release;
+with no pending migrations, that step changes nothing. There is no automatic database restore or migration
+rollback. If dump/validation fails before migrations, it attempts to restart the original
+image. If migrations or new-image readiness fail, it leaves the backend stopped for manual
+recovery and reports the saved before-state path. The env file still identifies the previous
+image in that case; do not start it blindly against a possibly changed schema. Use the
+saved requested-image reference to investigate or deploy a reviewed forward fix.
+
+PostgreSQL, Redis, Caddy, volumes and deployment files are not upgraded by this command.
+Copy infrastructure/script changes separately. Avoid editing deployment files or running
+manual migrations during an update. No backups/images are deleted automatically; monitor
+disk space and retain/remove older local copies deliberately. These server-side dumps do
+not replace the off-server encrypted Mac backups or restore rehearsals in `BACKUPS.md`.
